@@ -32,6 +32,8 @@ services:
       PORT: ${PORT}
       DATABASE_URL: ${DATABASE_URL}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      # CORS: the Vite dev server is a different origin (port 3000)
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
     ports:
       - "${PORT}:${PORT}"
     volumes:

@@ -166,3 +166,66 @@ Run against `http://localhost:8080` (production build, including the section 3 f
 - The property-type list and the `MAX_PRICE` limit are duplicated in `server/src/validation.ts` and `client/src/lib/filters.ts`.
 
 **Signed off by:** Eric Juarez  **Date:** 2026-12-01
+
+---
+
+## 6. Security & Production Hardening Audit
+
+**Run on:** 2026-12-01, against the production stack started with freshly generated secrets:
+`scripts/generate-prod-env.sh` → `docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build --wait`
+Full terminal output: `reports/security-verification.txt` (generated locally, not committed).
+
+### Part 1: Secrets and git history
+
+| Check | Command | Result |
+|---|---|---|
+| Is `.env` tracked? | `git ls-files .env` | No output: **not tracked**; ignored by `.gitignore` |
+| Was `.env` ever committed, on any branch? | `git log --all -- .env` | **Never** |
+| Where does the example password appear in history? | `git rev-list --all \| xargs -I{} git grep -l postgres_secure_pass {}` | Only `.env.example`, `README.md` (local test command) and `server/src/test/db.ts`: **public development defaults, not leaked credentials** |
+| Admin token in history | `git log --all -p \| grep '^+.*ADMIN_TOKEN='` | Only the placeholder `change-me-to-a-long-random-string` |
+
+**Decision:** no history rewrite or force-push. Nothing secret was ever committed; rewriting history would only break existing clones and PR links. Instead:
+- `scripts/generate-prod-env.sh` writes `.env.production` with a random 32-character database password and a 64-character admin token. The file is mode 600, refuses to overwrite itself, and is ignored by git (`.env.*` except `.env.example`).
+- Production uses a different database user and name (`prod_re_admin` / `real_estate_prod`).
+- The API **disables admin routes in production** if the token is a placeholder or shorter than 24 characters, and logs a warning if `DATABASE_URL` still uses the example password.
+
+### Parts 2–4: What was hardened
+
+| Area | Implementation |
+|---|---|
+| HTTP security headers | `helmet` on the API (`nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`, HSTS, **`Content-Security-Policy: default-src 'none'`** because the API only returns JSON); nginx adds the site-wide CSP, `X-Frame-Options: DENY`, Permissions-Policy and COOP, with no duplicate headers |
+| Framework fingerprint | No `X-Powered-By`; nginx `server_tokens off` |
+| CORS | Only origins in `FRONTEND_URL` get `Access-Control-Allow-Origin`; methods `GET`/`POST`; no wildcard. Unknown origins get no CORS headers (not a 500) |
+| Request size | 10 KB JSON limit in Express; 32 KB `client_max_body_size` in nginx |
+| Rate limits | Listing and sponsor reads: 100 per 15 minutes per IP (configurable, `RATE_LIMIT_PUBLIC`). Leads: 5 per hour. Admin: 300 per hour, plus **10 failed authentications per 15 minutes**, then lockout. Real client IPs via nginx with `TRUST_PROXY=1` (spoof-resistant) |
+| Input validation | Allowlisted query parameters (400 on bad input); `LIMIT 50` rows per listings request |
+| Admin auth | `Authorization: Bearer` or `x-admin-api-key`, compared in constant time |
+| Non-root containers | API: `node` (multi-stage, production dependencies only). Web: **`nginxinc/nginx-unprivileged`** (user `nginx`, port 8080). Postgres: `postgres` |
+| Network exposure | Only the web container publishes a port; the database and API are reachable only on the private Docker network |
+
+### Part 5: Verification results
+
+| # | Check | Command (adapted, see notes) | Result |
+|---|---|---|---|
+| 1 | Non-root users | `docker exec real_estate_api_prod whoami` / `docker exec real_estate_client_prod whoami` | `node` / `nginx` ✅ |
+| 2 | Headers and CORS block | `curl -sI -H "Origin: https://evil-hacker-site.com" http://localhost:8080/api/properties` | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, CSP and HSTS present; **no `X-Powered-By`**; **no `Access-Control-Allow-Origin`** for the evil origin ✅. The allowed origin `http://localhost:8080` does receive it ✅ |
+| 3 | Input sanitization | `curl -i "http://localhost:8080/api/properties?minPrice=-500"` | `400 Bad Request`, `{"error":"minPrice must be a whole number of 0 or more"}` ✅ |
+| 4 | Rate limiting | 105 × `curl http://localhost:8080/api/properties` | Requests 101–105 return **429**: "Too many requests from this IP. Please try again in 15 minutes." ✅ |
+| 5 | Port exposure | `docker port real_estate_postgres_prod` / `real_estate_api_prod` | No published ports ✅ |
+| 6 | Admin brute force | 11 requests with wrong `x-admin-api-key` | 10 × `401`, then `429` ✅ |
+
+**Regression check on the hardened stack:** Lighthouse 100/100/100/100 (mobile and desktop); axe-core 0 violations on 7 pages.
+**Automated tests:** 75 server tests (8 new security tests: headers, strict CORS, public-read limit, 50-row cap, lead limit, admin lockout, `x-admin-api-key`, successes don't count toward lockout).
+
+**Bug found while testing:** in `express-rate-limit`, `requestWasSuccessful` is ignored unless `skipSuccessfulRequests: true` is also set, so the first version of the admin lockout counted *every* admin request and would have locked out admins after 10 normal calls. The test "does not count successful admin requests toward the lockout" caught it.
+
+### Notes: where this differs from the assignment's code, and why
+
+| Assignment | This project | Reason |
+|---|---|---|
+| API published on host port 5000; client calls `http://localhost:5000/api` | API is **not published**; nginx serves it on the same origin at `/api` | Smaller attack surface and no CORS needed in production. Checks were run at `:8080/api` and directly against `api:5000` inside the Docker network (same results) |
+| `cors({ origin })` callback throws an `Error` for unknown origins | Callback returns `false` | Throwing turns every foreign-origin request into a 500; returning `false` simply omits the CORS header, which is what Part 5 checks |
+| `strictActionLimiter` (5/hour) on admin routes | 5/hour on **leads**; admin gets a **failed-login lockout** plus 300/hour | Onboarding a partner takes several admin calls; brute force is the real threat |
+| `{"error":"Invalid minPrice parameter."}` | More specific messages (`minPrice must be a whole number of 0 or more`) | Same 400 status; clearer for API consumers |
+| `init.sql`, `node:20-alpine`, `version: '3.8'` | Numbered migrations, Node 24, no `version` key | Kept from earlier weeks: migrations upgrade existing volumes, Node 20 is end-of-life, and `version` is obsolete in Compose v2 |
+| Redis in the production compose | Added in the Chaos stage with the MLS sync worker | Nothing uses Redis yet |

@@ -459,6 +459,87 @@ describe.skipIf(!TEST_DATABASE_URL)('API (integration, real Postgres)', () => {
     });
   });
 
+  describe('security hardening', () => {
+    const FRONTEND = 'http://localhost:3000';
+    const EVIL = 'https://evil-hacker-site.com';
+
+    it('sets protective headers and hides the framework (helmet)', async () => {
+      const res = await request(app).get('/api/properties').expect(200);
+      expect(res.headers['x-powered-by']).toBeUndefined();
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+      expect(res.headers['referrer-policy']).toBe('no-referrer');
+      expect(res.headers['content-security-policy']).toBe("default-src 'none';frame-ancestors 'none'");
+      expect(res.headers['strict-transport-security']).toBeDefined();
+    });
+
+    it('allows CORS only for the configured frontend origin', async () => {
+      const strict = createApp({ pool, allowedOrigins: [FRONTEND] });
+      const ok = await request(strict).get('/api/properties').set('Origin', FRONTEND).expect(200);
+      expect(ok.headers['access-control-allow-origin']).toBe(FRONTEND);
+
+      const evil = await request(strict).get('/api/properties').set('Origin', EVIL).expect(200);
+      expect(evil.headers['access-control-allow-origin']).toBeUndefined();
+
+      const preflight = await request(strict)
+        .options('/api/leads')
+        .set('Origin', EVIL)
+        .set('Access-Control-Request-Method', 'POST');
+      expect(preflight.headers['access-control-allow-origin']).toBeUndefined();
+
+      // No wildcard, ever
+      expect(ok.headers['access-control-allow-origin']).not.toBe('*');
+    });
+
+    it('rate-limits public listing reads per IP (anti-scraping)', async () => {
+      const limited = createApp({ pool, limits: { publicReads: 3 } });
+      for (let i = 0; i < 3; i++) await request(limited).get('/api/properties').expect(200);
+      const blocked = await request(limited).get('/api/sponsors').expect(429); // shared budget
+      expect(blocked.body.error).toMatch(/Too many requests/);
+      await request(limited).get('/health').expect(200); // health checks are never limited
+    });
+
+    it('caps listings at 50 rows per request, featured first', async () => {
+      await pool.query(`
+        INSERT INTO properties (id, title, street, city, state, zip_code, price, bedrooms, bathrooms,
+                                square_feet, image_url, image_alt, property_type)
+        SELECT 'bulk-' || g, 'Bulk ' || g, g || ' Test St', 'Pasadena', 'CA', '91104', 500000 + g, 2, 1,
+               1000, 'https://images.unsplash.com/x', 'x', 'condo'
+          FROM generate_series(1, 60) AS g`);
+      const res = await request(app).get('/api/properties').expect(200);
+      expect(res.body).toHaveLength(50);
+      expect(res.body[0].featured).toBe(true);
+    });
+
+    it('limits lead submissions to 5 per hour per IP by default', async () => {
+      const defaults = createApp({ pool, deliverLead });
+      const lead = { propertyId: 'prop-101', kind: 'message', name: 'B', email: 'b@example.com', message: 'Hi' };
+      for (let i = 0; i < 5; i++) await request(defaults).post('/api/leads').send(lead).expect(201);
+      const blocked = await request(defaults).post('/api/leads').send(lead).expect(429);
+      expect(blocked.body.error).toMatch(/1 hour/);
+    });
+
+    it('locks out admin brute-force attempts, even with the right token afterwards', async () => {
+      const guarded = createApp({ pool, adminToken: ADMIN, limits: { adminFailures: 2 } });
+      const path = '/api/admin/reports?month=2026-12';
+      await request(guarded).get(path).set('x-admin-api-key', 'guess-1').expect(401);
+      await request(guarded).get(path).set('x-admin-api-key', 'guess-2').expect(401);
+      await request(guarded).get(path).set('x-admin-api-key', ADMIN).expect(429);
+    });
+
+    it('accepts the x-admin-api-key header as well as Bearer', async () => {
+      await request(app).get('/api/admin/reports?month=2026-12').set('x-admin-api-key', ADMIN).expect(200);
+    });
+
+    it('does not count successful admin requests toward the lockout', async () => {
+      // If successes counted, the 3rd request would already be refused.
+      const guarded = createApp({ pool, adminToken: ADMIN, limits: { adminFailures: 2 } });
+      for (let i = 0; i < 6; i++) {
+        await request(guarded).get('/api/admin/reports?month=2026-12').set(auth).expect(200);
+      }
+    });
+  });
+
   describe('errors', () => {
     it('returns 400 for malformed JSON and 413 for oversized bodies', async () => {
       await request(app).post('/api/leads').set('Content-Type', 'application/json').send('{bad').expect(400);

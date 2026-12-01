@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
 import type { Pool } from 'pg';
 import {
   MAX_FEATURED,
@@ -24,14 +25,44 @@ import { parsePropertyQuery } from './validation';
 
 export interface AppOptions {
   pool: Pool;
-  /** Bearer token for /api/admin. When unset, admin routes return 404. */
+  /** Token for /api/admin (Bearer or x-admin-api-key). When unset, admin routes return 404. */
   adminToken?: string;
-  /** Requests per minute per IP. Tests raise these. */
-  limits?: { leads?: number; events?: number };
+  /**
+   * Browser origins allowed to call the API cross-origin (CORS). Production
+   * serves the API on the same origin via nginx, so this only matters for the
+   * dev client (http://localhost:3000). Anything else gets no CORS headers.
+   */
+  allowedOrigins?: string[];
+  /** Per-IP rate limits. Tests raise these. */
+  limits?: Partial<RateLimits>;
   /** Called when a lead is stored; stands in for emailing the agent. */
   deliverLead?: (lead: { id: string; agentId: string; to: string }) => void;
   trustProxy?: boolean | number;
 }
+
+export interface RateLimits {
+  /** Listing and sponsor reads, per 15 minutes (anti-scraping). */
+  publicReads: number;
+  /** Impression batches, per minute. */
+  events: number;
+  /** Lead submissions, per hour. */
+  leads: number;
+  /** Admin requests, per hour. */
+  admin: number;
+  /** Failed admin authentications, per 15 minutes (brute-force protection). */
+  adminFailures: number;
+}
+
+export const DEFAULT_LIMITS: RateLimits = {
+  publicReads: 100,
+  events: 120,
+  leads: 5,
+  admin: 300,
+  adminFailures: 10,
+};
+
+/** Hard cap on rows per listings request, so the table can't be dumped in one call. */
+export const MAX_LISTINGS = 50;
 
 /** The single launch territory; sponsors are sold per territory. */
 export const TERRITORY = 'Los Angeles County';
@@ -59,18 +90,58 @@ export const isBot = (req: Request) => {
 export function createApp({
   pool,
   adminToken,
-  limits = {},
+  allowedOrigins = [],
+  limits: limitOverrides = {},
   deliverLead = ({ id, agentId }) => console.info(`[lead] #${id} delivered to agent ${agentId}`),
   trustProxy = false,
 }: AppOptions) {
+  const limits = { ...DEFAULT_LIMITS, ...limitOverrides };
   const app = express();
   app.set('trust proxy', trustProxy);
-  app.disable('x-powered-by');
-  app.use(cors());
+
+  // Protective headers: nosniff, frame protection, strict referrer, no
+  // X-Powered-By, and a deny-everything CSP: the API only returns JSON, so
+  // nothing it serves should ever load scripts, styles, frames or anything else.
+  app.use(
+    helmet({
+      frameguard: { action: 'sameorigin' },
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+      },
+    })
+  );
+
+  // Strict CORS: only listed origins get Access-Control-Allow-Origin. Unknown
+  // origins aren't errored (that would be a 500); they just get no CORS
+  // headers, so the browser blocks the response. curl and same-origin
+  // requests (no Origin header) are unaffected.
+  const origins = new Set(allowedOrigins);
+  app.use(
+    cors({
+      origin: (origin, callback) => callback(null, origin !== undefined && origins.has(origin)),
+      methods: ['GET', 'POST'],
+      allowedHeaders: ['Content-Type'],
+    })
+  );
   app.use(express.json({ limit: '10kb' }));
 
-  const limiter = (limit: number) =>
-    rateLimit({ windowMs: 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false });
+  const limiter = (windowMs: number, limit: number, message: string, extra: object = {}) =>
+    rateLimit({
+      windowMs,
+      limit,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      message: { error: message },
+      ...extra,
+    });
+  const MINUTE = 60_000;
+  const publicReadLimiter = limiter(
+    15 * MINUTE,
+    limits.publicReads,
+    'Too many requests from this IP. Please try again in 15 minutes.'
+  );
+  app.use(['/api/properties', '/api/sponsors'], publicReadLimiter);
 
   // ------------------------------------------------------------ health
 
@@ -108,7 +179,7 @@ export function createApp({
         query += ` AND p.property_type = $${values.length}`;
       }
       // Featured Property Spot: paid listings that match the filters lead the grid.
-      query += ' ORDER BY featured DESC, p.price DESC';
+      query += ` ORDER BY featured DESC, p.price DESC LIMIT ${MAX_LISTINGS}`;
       const result = await pool.query(query, values);
       res.json(result.rows.map(toProperty));
     })
@@ -217,7 +288,7 @@ export function createApp({
 
   app.post(
     '/api/events',
-    limiter(limits.events ?? 120),
+    limiter(MINUTE, limits.events, 'Too many tracking requests.'),
     route(async (req, res) => {
       const parsed = parseEvents(req.body);
       if (!parsed.ok) {
@@ -248,7 +319,7 @@ export function createApp({
 
   app.post(
     '/api/leads',
-    limiter(limits.leads ?? 5),
+    limiter(60 * MINUTE, limits.leads, 'Rate limit exceeded for this action. Try again in 1 hour.'),
     route(async (req, res) => {
       const parsed = parseLead(req.body);
       if (!parsed.ok) {
@@ -282,13 +353,27 @@ export function createApp({
   // ------------------------------------------------------------ admin
 
   const admin = express.Router();
-  admin.use((req, res, next) => {
+  admin.use((_req, res, next) => {
     if (!adminToken) {
       res.status(404).json({ error: 'Not found' });
       return;
     }
-    const given = Buffer.from((req.get('authorization') ?? '').replace(/^Bearer /, ''));
-    const expected = Buffer.from(adminToken);
+    next();
+  });
+  // Brute-force protection: only failed authentications (401) count.
+  admin.use(
+    limiter(15 * MINUTE, limits.adminFailures, 'Too many failed admin attempts. Try again in 15 minutes.', {
+      // Both are needed: requestWasSuccessful is ignored unless skipSuccessfulRequests is on.
+      skipSuccessfulRequests: true,
+      requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,
+    })
+  );
+  admin.use(limiter(60 * MINUTE, limits.admin, 'Admin rate limit exceeded. Try again in 1 hour.'));
+  admin.use((req, res, next) => {
+    // Accepts `Authorization: Bearer <token>` or `x-admin-api-key: <token>`.
+    const raw = req.get('x-admin-api-key') ?? (req.get('authorization') ?? '').replace(/^Bearer /, '');
+    const given = Buffer.from(raw);
+    const expected = Buffer.from(adminToken!);
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
       res.status(401).json({ error: 'Unauthorized' });
       return;

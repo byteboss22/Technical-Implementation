@@ -12,3 +12,7 @@ server/shared/
 
 # Audit output
 reports/
+
+# Real environment files (only the example is committed)
+.env.*
+!.env.example

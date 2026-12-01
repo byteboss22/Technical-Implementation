@@ -1,6 +1,13 @@
-# Production-like stack: compiled API, nginx-served client with same-origin /api.
-#   docker compose -f docker-compose.prod.yml up -d --build --wait
+# Production stack: compiled API (non-root "node"), unprivileged nginx (non-root
+# "nginx") serving the client and proxying /api on the same origin.
+# Only the web container publishes a port; the database and API stay on the
+# private Docker network.
+#
+#   scripts/generate-prod-env.sh                     # once: strong secrets → .env.production
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build --wait
 #   open http://localhost:8080
+#
+# Without --env-file, compose reads .env (dev defaults; used by CI).
 # Audits (Lighthouse + axe-core, reports in ./reports):
 #   docker compose -f docker-compose.prod.yml run --rm --build audit
 name: real-estate-prod
@@ -8,6 +15,7 @@ name: real-estate-prod
 services:
   db:
     image: postgres:16-alpine
+    container_name: real_estate_postgres_prod
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -26,14 +34,19 @@ services:
     build:
       context: ./server
       dockerfile: Dockerfile
+    container_name: real_estate_api_prod
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     environment:
+      NODE_ENV: production
       PORT: 5000
       DATABASE_URL: ${DATABASE_URL}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      # Browser origins allowed cross-origin (the site itself is same-origin via nginx)
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      RATE_LIMIT_PUBLIC: ${RATE_LIMIT_PUBLIC:-100}
       TRUST_PROXY: 1 # behind nginx: rate limits use the real client IP
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5000/health"]
@@ -46,14 +59,15 @@ services:
     build:
       context: .
       dockerfile: client/Dockerfile
+    container_name: real_estate_client_prod
     restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
     ports:
-      - "${WEB_PORT:-8080}:80"
+      - "${WEB_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -71,7 +85,7 @@ services:
     # http://web instead makes Chrome ignore COOP and fail the HTTPS checks.
     network_mode: "service:web"
     environment:
-      TARGET_URL: http://localhost/
+      TARGET_URL: http://localhost:8080/
     volumes:
       - ./reports:/reports
 
