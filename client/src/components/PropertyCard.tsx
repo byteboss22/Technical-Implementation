@@ -1,0 +1,94 @@
+import { useId } from 'react';
+import type { Property } from '@shared/types';
+
+const currency = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+});
+const number = new Intl.NumberFormat('en-US');
+
+export interface PropertyCardProps {
+  property: Property;
+  isFavorite: boolean;
+  onToggleFavorite: (id: string) => void;
+  /** Heading level for the card title; default h3 (cards sit under an h2 "Listings"). */
+  headingLevel?: 'h2' | 'h3' | 'h4';
+}
+
+/**
+ * Whole card is clickable via the title link's ::after overlay (one link, one
+ * tab stop, one sensible accessible name). The favorite button sits above the
+ * overlay (z-10) so it stays an independent control.
+ */
+export function PropertyCard({
+  property,
+  isFavorite,
+  onToggleFavorite,
+  headingLevel: Heading = 'h3',
+}: PropertyCardProps) {
+  const titleId = useId();
+  const { id, title, address, price, bedrooms, bathrooms, squareFeet, imageUrl, imageAlt } =
+    property;
+
+  return (
+    <article
+      aria-labelledby={titleId}
+      className="relative flex h-full flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md"
+    >
+      <img
+        src={imageUrl}
+        alt={imageAlt}
+        width={800}
+        height={600}
+        loading="lazy"
+        className="aspect-[4/3] w-full object-cover"
+      />
+
+      <div className="flex flex-1 flex-col gap-2 p-4">
+        <Heading id={titleId} className="text-lg font-semibold leading-snug">
+          <a
+            href={`/properties/${id}`}
+            className="text-brand underline-offset-2 after:absolute after:inset-0 after:content-[''] hover:text-brand-hover hover:underline"
+          >
+            {title}
+          </a>
+        </Heading>
+
+        <p className="text-xl font-bold">{currency.format(price)}</p>
+
+        <p className="text-muted">
+          {address.street}, {address.city}, {address.state} {address.zipCode}
+        </p>
+
+        <ul aria-label="Home details" className="mt-auto flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <li>{bedrooms} {bedrooms === 1 ? 'bed' : 'beds'}</li>
+          <li>{bathrooms} {bathrooms === 1 ? 'bath' : 'baths'}</li>
+          <li>{number.format(squareFeet)} sq ft</li>
+        </ul>
+      </div>
+
+      <button
+        type="button"
+        aria-pressed={isFavorite}
+        aria-label={`Favorite ${title}`}
+        onClick={() => onToggleFavorite(id)}
+        className="absolute right-3 top-3 z-10 inline-flex min-h-target min-w-target items-center justify-center rounded-full bg-white/95 shadow ring-1 ring-slate-300 hover:bg-white"
+      >
+        <svg
+          aria-hidden="true"
+          focusable="false"
+          viewBox="0 0 24 24"
+          className={`h-6 w-6 ${isFavorite ? 'fill-favorite text-favorite' : 'fill-none text-ink'}`}
+          stroke="currentColor"
+          strokeWidth={2}
+        >
+          <path
+            strokeLinejoin="round"
+            d="M12 21s-7.5-4.6-9.6-9.3C1 8.4 3.2 5 6.6 5c2 0 3.6 1.1 4.4 2.6h2C13.8 6.1 15.4 5 17.4 5c3.4 0 5.6 3.4 4.2 6.7C19.5 16.4 12 21 12 21z"
+          />
+        </svg>
+      </button>
+    </article>
+  );
+}

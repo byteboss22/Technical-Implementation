@@ -28,3 +28,21 @@ client/              React + Vite front end
 ```
 
 > **macOS note:** the API uses port 5001 because macOS AirPlay Receiver occupies port 5000.
+
+## Client development
+
+```bash
+cd client
+npm test            # Vitest + Testing Library + axe-core
+npm run typecheck   # tsc
+```
+
+After changing `client/package.json`, rebuild with fresh container modules:
+`docker compose up --build -d --renew-anon-volumes client`
+
+## Production images
+
+```bash
+docker build -t tech-impl-server:prod server
+docker build -f client/Dockerfile -t tech-impl-client:prod .   # repo root: needs shared/
+```
