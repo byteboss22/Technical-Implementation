@@ -33,7 +33,7 @@ client/              React + Vite front end
 
 ```bash
 cd client
-npm test            # Vitest + Testing Library + axe-core
+npm test            # Vitest + Testing Library + axe-core (also: cd server && npm test)
 npm run typecheck   # tsc
 ```
 

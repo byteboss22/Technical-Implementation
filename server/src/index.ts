@@ -2,6 +2,7 @@
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { Pool } from 'pg';
+import { parsePropertyQuery } from './validation';
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -25,19 +26,26 @@ app.get('/health', async (_req: Request, res: Response) => {
 
 // API Routes
 app.get('/api/properties', async (req: Request, res: Response) => {
-  const { minPrice, propertyType } = req.query;
+  const parsed = parsePropertyQuery(req.query);
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  const { minPrice, propertyType } = parsed.value;
   let query = 'SELECT * FROM properties WHERE 1=1';
   const values: unknown[] = [];
 
-  if (minPrice) {
-    values.push(Number(minPrice));
+  if (minPrice !== undefined) {
+    values.push(minPrice);
     query += ` AND price >= $${values.length}`;
   }
 
-  if (propertyType && propertyType !== 'all') {
+  if (propertyType) {
     values.push(propertyType);
     query += ` AND property_type = $${values.length}`;
   }
+
+  query += ' ORDER BY price DESC';
 
   try {
     const result = await pool.query(query, values);
@@ -60,7 +68,8 @@ app.get('/api/properties', async (req: Request, res: Response) => {
     }));
     res.json(properties);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    console.error(err);
+    res.status(500).json({ error: 'Internal server error' }); // don't leak DB details
   }
 });
 
@@ -83,7 +92,8 @@ app.get('/api/sponsors', async (_req: Request, res: Response) => {
       logoAlt: row.logo_alt,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    console.error(err);
+    res.status(500).json({ error: 'Internal server error' }); // don't leak DB details
   }
 });
 

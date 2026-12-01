@@ -1,15 +1,12 @@
 import { useId } from 'react';
-import type { Property } from '@shared/types';
+import {
+  DEFAULT_FILTERS,
+  type FilterErrors,
+  type FilterValues,
+  type PropertyTypeFilter,
+} from '../lib/filters';
 
-export type PropertyTypeFilter = Property['propertyType'] | 'all';
-
-export interface FilterValues {
-  /** Kept as a string so the input can be empty; parsed at the API boundary. */
-  minPrice: string;
-  propertyType: PropertyTypeFilter;
-}
-
-export const DEFAULT_FILTERS: FilterValues = { minPrice: '', propertyType: 'all' };
+export { DEFAULT_FILTERS, type FilterValues, type PropertyTypeFilter };
 
 const PROPERTY_TYPE_OPTIONS: { value: PropertyTypeFilter; label: string }[] = [
   { value: 'all', label: 'All types' },
@@ -21,16 +18,17 @@ const PROPERTY_TYPE_OPTIONS: { value: PropertyTypeFilter; label: string }[] = [
 export interface SearchFiltersProps {
   value: FilterValues;
   onChange: (next: FilterValues) => void;
+  errors?: FilterErrors;
 }
 
 /** Controlled filter form. Every control has an explicit <label htmlFor>. */
-export function SearchFilters({ value, onChange }: SearchFiltersProps) {
+export function SearchFilters({ value, onChange, errors = {} }: SearchFiltersProps) {
   const minPriceId = useId();
   const minPriceHintId = useId();
+  const minPriceErrorId = useId();
   const typeId = useId();
 
-  const fieldClass =
-    'mt-1 block min-h-target w-full rounded-md border border-slate-400 bg-white px-3 text-ink';
+  const fieldClass = 'mt-1 block min-h-target w-full rounded-md border bg-white px-3 text-ink';
 
   return (
     <form
@@ -51,10 +49,21 @@ export function SearchFilters({ value, onChange }: SearchFiltersProps) {
           min={0}
           step={10000}
           value={value.minPrice}
-          aria-describedby={minPriceHintId}
+          aria-invalid={errors.minPrice ? true : undefined}
+          aria-describedby={
+            errors.minPrice ? `${minPriceErrorId} ${minPriceHintId}` : minPriceHintId
+          }
           onChange={(e) => onChange({ ...value, minPrice: e.target.value })}
-          className={fieldClass}
+          className={`${fieldClass} ${errors.minPrice ? 'border-2 border-red-700' : 'border-slate-400'}`}
         />
+        {/* Always rendered so the live region exists before an error is inserted. */}
+        <p
+          id={minPriceErrorId}
+          aria-live="polite"
+          className="mt-1 text-sm font-medium text-red-700"
+        >
+          {errors.minPrice}
+        </p>
         <p id={minPriceHintId} className="mt-1 text-sm text-muted">
           In US dollars, for example 500000
         </p>
@@ -71,7 +80,7 @@ export function SearchFilters({ value, onChange }: SearchFiltersProps) {
           onChange={(e) =>
             onChange({ ...value, propertyType: e.target.value as PropertyTypeFilter })
           }
-          className={fieldClass}
+          className={`${fieldClass} border-slate-400`}
         >
           {PROPERTY_TYPE_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
