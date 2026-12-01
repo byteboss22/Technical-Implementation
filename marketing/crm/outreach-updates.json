@@ -1,0 +1,59 @@
+{
+  "_comment": "Outreach results applied on top of the generated prospects (see tools/generate-prospects.mjs). Simulated calendar. Sequence A (ChatGPT Sol 6.1): Touch 1 = 2026-12-01, Touch 2 = 2026-12-04, Touch 3 = 2026-12-08. Sequence B (Gemini Hydrogen): Touch 1 = 2026-12-01, Touch 2 = 2026-12-05.",
+  "P007": {
+    "status": "In Review",
+    "stage": "Demo Scheduled",
+    "lastTouch": "2026-12-05",
+    "next": "2026-12-06 10:00 call: Agent Profile ($150/mo) across his 12 listings; send calendar invite",
+    "notes": "Said yes to free 30-day Featured trial for 1187 North Mentor Ave, Pasadena (takes the 3rd and last featured spot). Asked for a live link to share with his seller and whether the trial auto-ends (it does; no card). Seller liked the exposure. PRODUCT GAP: listing must be added to the site first (no listing-intake endpoint)."
+  },
+  "P008": {
+    "status": "Engaged",
+    "stage": "Replied to Cold Email 1 (Day 1)",
+    "lastTouch": "2026-12-01",
+    "next": "Answer her questions (draft in outreach-log.md) and include a live sample listing link",
+    "notes": "Broker-owner, 14 Altadena listings. Before saying yes: where exactly inquiries route (email/SMS/dashboard), any contract or card for the trial, and whether we scrape or redistribute listing data (she refuses platforms that do). Gemini labeled Nurture; CRM rule: a reply with questions = Engaged. Featured spots now full: offer waitlist or first open spot."
+  },
+  "P014": {
+    "status": "Contacted",
+    "stage": "Cold Email 1 (Day 1), no reply",
+    "lastTouch": "2026-12-01",
+    "next": "Move to Nurture on 2026-12-15 if still no reply; retry when she lists a new property",
+    "notes": "No reply to Touch 1, so Touch 2 not sent. Gemini labeled Lost; CRM rule: one unanswered email is Contacted, then Nurture after 14 days."
+  },
+  "P016": {
+    "status": "Lost",
+    "stage": "Opted out",
+    "lastTouch": "2026-12-01",
+    "next": "NEVER CONTACT AGAIN (opt-out, CAN-SPAM)",
+    "notes": "Declined: brokerage requires compliance and managing-broker sign-off for third-party listing placement; doesn't recognize the brand yet. Asked to be removed from follow-ups. Suppressed 2026-12-01."
+  },
+  "P056": {
+    "status": "Engaged",
+    "stage": "Replied to Break-up (Day 8)",
+    "lastTouch": "2026-12-08",
+    "next": "Reply with the zip-code price ($350/mo, $175 first month), an honest traffic statement, and UTM-based attribution; offer a 10-minute call",
+    "notes": "Replied to Touch 3 only. Asked: regular monthly price; monthly searches in the Pasadena zip; can banner inquiries be tracked to funded loans. Judges value on cost per funded loan."
+  },
+  "P058": {
+    "status": "Engaged",
+    "stage": "Replied to Value Demo (Day 4)",
+    "lastTouch": "2026-12-04",
+    "next": "Send the written RESPA Section 8 summary, a mockup showing NMLS ID placement, and confirm compliance pre-approval via the preview link",
+    "notes": "Replied to Touch 2 (liked the private preview). Needs: written RESPA §8 explanation; where the NMLS ID appears; compliance team approves the final ad before it goes live. Confirms NMLS banner field as top product gap."
+  },
+  "P070": {
+    "status": "Nurture",
+    "stage": "Break-up (Day 8), no reply",
+    "lastTouch": "2026-12-08",
+    "next": "2027-03: title-specific email (revised Sequence A), offer to include regional manager",
+    "notes": "No reply to 3 touches. Emails used the lender framing (pre-approval preview); revised sequence has a title-specific version."
+  },
+  "P074": {
+    "status": "Nurture",
+    "stage": "Break-up (Day 8), no reply",
+    "lastTouch": "2026-12-08",
+    "next": "2027-03: one inspection-specific email; stop if no reply",
+    "notes": "No reply to 3 touches. Price-sensitive solo business; pre-approval framing was irrelevant to an inspector."
+  }
+}

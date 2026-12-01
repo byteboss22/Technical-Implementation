@@ -95,9 +95,12 @@ Status `Won`, Outreach Stage `Live`, Last Touch today, Next Action "Report on th
 ---
 
 ## Product gaps found during onboarding (backlog)
-| Gap | Workaround today | Fix |
-|---|---|---|
-| No NMLS ID field on sponsor banners | Put it in the headline or landing page | Add an `nmls_id` column and show it on the banner |
-| No admin endpoint for agents | Migration file | `POST /api/admin/agents` |
-| No logo upload | Host the file in `client/public/sponsor-logos/` | Asset upload to object storage |
-| Leads are logged, not emailed | Dev log | Transactional email (e.g. Postmark or SES) |
+Prioritized by the role-play results ([../outreach/outreach-log.md](../outreach/outreach-log.md#product-gaps-confirmed-by-the-role-plays)):
+
+| Priority | Gap | Raised by | Workaround today | Fix |
+|---|---|---|---|---|
+| **1** | **No way to add a new agent's listing** | Luis Fairbanks said yes; we couldn't deliver | Migration file | `POST /api/admin/properties` (later, a permissioned IDX feed) |
+| **2** | No NMLS ID field on sponsor banners | Elena Marchetti (compliance) | Put it in the headline or landing page | Add an `nmls_id` column and show it on the banner |
+| 3 | Leads are logged, not emailed | Alicia Ekwueme ("where exactly do leads go?") | Dev log | Transactional email (e.g. Postmark or SES) |
+| 4 | No admin endpoint for agents | Luis's Agent Profile call | Migration file | `POST /api/admin/agents` |
+| 5 | No logo upload | — | Host the file in `client/public/sponsor-logos/` | Asset upload to object storage |

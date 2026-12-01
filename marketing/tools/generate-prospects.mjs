@@ -10,11 +10,16 @@
 // - names and companies are invented; any match with a real person or business is coincidental
 // Partners that already exist in the app's demo data (server/db/migrations/003_seed_demo.sql)
 // are included with statuses that match the database.
+//
+// Outreach results are NOT edited into the CSV by hand: they live in
+// crm/outreach-updates.json ({ "P056": { "status": "Engaged", ... } }) and are
+// applied on top of the generated rows, so regenerating never loses them.
 
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const OUT = fileURLToPath(new URL('../crm/prospects.csv', import.meta.url));
+const UPDATES = fileURLToPath(new URL('../crm/outreach-updates.json', import.meta.url));
 
 // Small seeded PRNG (mulberry32) for repeatable output
 let seed = 20261201;
@@ -193,6 +198,24 @@ while (rows.filter((r) => !r.category.startsWith('Realtor')).length < 50) {
     next: 'Sequence A, Touch 1',
     notes: '',
   });
+}
+
+// ---- Outreach results (applied on top) -------------------------------------
+let updates = {};
+try {
+  updates = JSON.parse(readFileSync(UPDATES, 'utf8'));
+} catch (err) {
+  if (err.code !== 'ENOENT') throw err;
+}
+const ALLOWED = new Set(['status', 'stage', 'lastTouch', 'next', 'notes']);
+for (const [id, patch] of Object.entries(updates)) {
+  if (id.startsWith('_')) continue; // comments
+  const row = rows.find((r) => r.id === id);
+  if (!row) throw new Error(`outreach-updates.json: unknown prospect ${id}`);
+  for (const key of Object.keys(patch)) {
+    if (!ALLOWED.has(key)) throw new Error(`outreach-updates.json: ${id}.${key} is not an updatable field`);
+  }
+  Object.assign(row, patch);
 }
 
 // ---- CSV -------------------------------------------------------------------

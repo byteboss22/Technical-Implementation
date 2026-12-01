@@ -69,4 +69,5 @@ The first seven columns are the schema from the assignment. The rest support run
 1. **One sequence at a time per contact.** Stop the sequence as soon as they reply.
 2. **Update Status, Outreach Stage, Last Touch and Next Action** after every touch or reply.
 3. **Supply limits:** there is one Header Showcase slot and one Property Detail slot per territory, and both are filled. New lender and insurer leads get the **waitlist**, a **zip-code slot**, or the **newsletter waitlist**, never a promise of a slot that's taken.
-4. **Featured spots are capped at 3.** Two are in use, so there's room for one more free trial.
+4. **Featured spots are capped at 3.** After the role-play, all 3 are committed (prop-104, prop-108, and P007's 1187 North Mentor trial), so new realtors get the waitlist version of Sequence B.
+5. **Outreach results go in [`outreach-updates.json`](outreach-updates.json)**, not straight into the CSV. The generator applies them on top, so regenerating never loses them. Opt-outs stay there permanently.

@@ -37,5 +37,5 @@ Go-to-market plan for **Neighborhood Homes**, launching in **Pasadena / Los Ange
 | Item | State |
 |---|---|
 | Offers, CRM, sequences, demo script, onboarding, retention playbook | Done |
-| Role-play outreach (ChatGPT and Gemini) | **To run:** see [outreach/roleplay/README.md](outreach/roleplay/README.md) |
-| Product gaps found (NMLS field, agent admin endpoint, logo upload, lead emails) | Backlog in [pitch/onboarding-checklist.md](pitch/onboarding-checklist.md#product-gaps-found-during-onboarding-backlog) |
+| Role-play outreach | **Done.** ChatGPT (sponsors): 2 of 4 engaged. Gemini (realtors): 1 trial + Profile call, 1 engaged, 1 opt-out. Both sequences revised to v2; see [outreach/outreach-log.md](outreach/outreach-log.md) |
+| Product gaps found (listing intake, NMLS field, lead emails, agent endpoint, logo upload) | Prioritized backlog in [pitch/onboarding-checklist.md](pitch/onboarding-checklist.md#product-gaps-found-during-onboarding-backlog) |
