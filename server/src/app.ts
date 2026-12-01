@@ -40,6 +40,18 @@ const route = (fn: Handler) => (req: Request, res: Response, next: NextFunction)
 
 const FEATURED_SQL = 'COALESCE(p.featured_until >= CURRENT_DATE, false)';
 
+/**
+ * Known automated traffic (crawlers, link unfurlers, headless audit browsers
+ * such as Lighthouse). Partners pay on these numbers, so bot impressions and
+ * clicks are never counted.
+ */
+const BOT_UA =
+  /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|facebookexternalhit|embedly|preview|curl|wget|python-requests|axios|node-fetch/i;
+export const isBot = (req: Request) => {
+  const ua = req.get('user-agent') ?? '';
+  return ua === '' || BOT_UA.test(ua);
+};
+
 export function createApp({
   pool,
   adminToken,
@@ -186,7 +198,7 @@ export function createApp({
         res.status(404).json({ error: 'Sponsor not found' });
         return;
       }
-      if (sponsor.status === 'active' && isUuid(req.query.pv)) {
+      if (sponsor.status === 'active' && isUuid(req.query.pv) && !isBot(req)) {
         await pool.query(
           `INSERT INTO events (kind, subject_type, subject_id, placement, page_view_id)
            VALUES ('click', 'sponsor', $1, $2, $3)`,
@@ -206,6 +218,10 @@ export function createApp({
       const parsed = parseEvents(req.body);
       if (!parsed.ok) {
         res.status(400).json({ error: parsed.error });
+        return;
+      }
+      if (isBot(req)) {
+        res.status(202).json({ accepted: 0 }); // acknowledged, not counted
         return;
       }
       let accepted = 0;

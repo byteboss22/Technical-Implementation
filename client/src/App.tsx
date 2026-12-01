@@ -1,141 +1,53 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Sponsor } from '@shared/types';
-import { fetchSponsor } from './api';
-import { PropertyCard } from './components/PropertyCard';
-import { SponsorBanner } from './components/SponsorBanner';
-import { SearchFilters } from './components/SearchFilters';
-import { EmptyState, ErrorState } from './components/LoadStates';
-import { useDebouncedValue } from './hooks/useDebouncedValue';
-import { useFavorites } from './hooks/useFavorites';
-import { useProperties, type PropertiesState } from './hooks/useProperties';
-import { useSyncQueryToUrl, useUrlFilters } from './hooks/useUrlFilters';
-import { DEFAULT_FILTERS, isValid, toQueryString, validateFilters } from './lib/filters';
+import { Link, Outlet, Route, Routes, useMatch } from 'react-router-dom';
+import { SITE_NAME } from './lib/page';
+import { DEBOUNCE_MS, ListingsPage } from './pages/ListingsPage';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { PropertyPage } from './pages/PropertyPage';
 
-export const DEBOUNCE_MS = 300;
+export { DEBOUNCE_MS, describeResults } from './pages/ListingsPage';
 
-/** Text for the polite live region. Loading isn't announced once results exist. */
-export function describeResults({ status, data, dataQuery, error }: PropertiesState): string {
-  if (status !== 'success' && error) {
-    return error.kind === 'offline'
-      ? "You're offline. Properties couldn't be loaded."
-      : "Properties couldn't be loaded.";
-  }
-  if (!data) return 'Loading properties…';
-  const n = data.length;
-  const noun = n === 1 ? 'property' : 'properties';
-  if (dataQuery) {
-    return n === 0
-      ? 'No properties match your filters.'
-      : `Showing ${n} ${noun} matching your filters.`;
-  }
-  return n === 0 ? 'No properties are listed right now.' : `Showing all ${n} ${noun}.`;
+/** Wrap in <BrowserRouter> (main.tsx) or a test router. */
+export default function App({ debounceMs = DEBOUNCE_MS }: { debounceMs?: number }) {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<ListingsPage debounceMs={debounceMs} />} />
+        <Route path="properties/:id" element={<PropertyPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
+  );
 }
 
-export default function App({ debounceMs = DEBOUNCE_MS }: { debounceMs?: number }) {
-  const [filters, setFilters] = useUrlFilters();
-  const applied = useDebouncedValue(filters, debounceMs);
-  // Validate the debounced value so the error isn't announced mid-typing
-  // (e.g. on the "-" of "-500"); it appears once typing pauses, like results.
-  const errors = validateFilters(applied);
-  // null = invalid input: keep showing the last good results instead of refetching
-  const queryString = isValid(applied) ? toQueryString(applied) : null;
-  useSyncQueryToUrl(queryString);
-
-  const properties = useProperties(queryString);
-  const { status, data, dataQuery, error, retry } = properties;
-  const { favorites, toggleFavorite, persisted } = useFavorites();
-  const [sponsor, setSponsor] = useState<Sponsor | null>(null);
-
-  // Skip-link target, and where focus goes if an empty/error panel is removed
-  // while focused (see Panel in LoadStates.tsx).
-  const headingRef = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchSponsor(controller.signal)
-      .then(setSponsor)
-      .catch(() => setSponsor(null)); // ads are optional: hide on failure
-    return () => controller.abort();
-  }, []);
-
-  const loading = status === 'loading';
-  const showError = status !== 'success' && error !== null;
-
+function Layout() {
+  const onListings = useMatch('/') !== null;
   return (
     <>
-      {/* Lands on the Listings heading (after the filters), matching its text. */}
+      {/* Skip link text always matches where it lands. */}
       <a
-        href="#listings-heading"
+        href={onListings ? '#listings-heading' : '#main-heading'}
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-white focus:px-4 focus:py-2"
       >
-        Skip to listings
+        {onListings ? 'Skip to listings' : 'Skip to main content'}
       </a>
 
       <header className="border-b border-slate-200">
         <div className="mx-auto max-w-6xl px-4 py-4">
-          <h1 className="text-2xl font-bold">Neighborhood Homes</h1>
+          {/* The site name is the page's h1 on the home page; elsewhere the page title is. */}
+          {onListings ? (
+            <h1 className="text-2xl font-bold">{SITE_NAME}</h1>
+          ) : (
+            <Link
+              to="/"
+              className="inline-flex min-h-target items-center text-2xl font-bold text-ink hover:underline"
+            >
+              {SITE_NAME}
+            </Link>
+          )}
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-6 lg:grid-cols-[1fr_18rem]">
-        <main id="main" className="flex min-w-0 flex-col gap-6">
-          <SearchFilters value={filters} onChange={setFilters} errors={errors} />
-
-          <section aria-labelledby="listings-heading" aria-busy={loading}>
-            <h2
-              id="listings-heading"
-              ref={headingRef}
-              tabIndex={-1}
-              className="text-xl font-semibold"
-            >
-              Listings
-            </h2>
-            <p role="status" className="mb-4 mt-1 text-muted">
-              {describeResults(properties)}
-            </p>
-            {!persisted && (
-              <p className="mb-4 text-sm text-muted">
-                Your browser is blocking storage, so favorites will only last until you leave
-                this page.
-              </p>
-            )}
-
-            {showError ? (
-              <ErrorState
-                kind={error.kind}
-                retrying={loading}
-                onRetry={retry}
-                focusFallbackRef={headingRef}
-              />
-            ) : data && data.length === 0 ? (
-              <EmptyState
-                onClear={dataQuery ? () => setFilters(DEFAULT_FILTERS) : undefined}
-                focusFallbackRef={headingRef}
-              />
-            ) : (
-              <ul
-                className={`grid gap-6 transition-opacity sm:grid-cols-2 xl:grid-cols-3 ${loading ? 'opacity-60' : ''}`}
-              >
-                {data?.map((p) => (
-                  <li key={p.id}>
-                    <PropertyCard
-                      property={p}
-                      isFavorite={favorites.has(p.id)}
-                      onToggleFavorite={toggleFavorite}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </main>
-
-        {sponsor && (
-          <div className="min-w-0">
-            <SponsorBanner sponsor={sponsor} />
-          </div>
-        )}
-      </div>
+      <Outlet />
     </>
   );
 }
