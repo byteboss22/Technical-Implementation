@@ -93,4 +93,5 @@ client/                React + Vite + Tailwind front end
 audit/                 Lighthouse + axe-core runner image
 .github/workflows/     CI: lint, typecheck, test, build, audits
 EVIDENCE.md            Week 4 audit, review and sign-off record
+marketing/             Marketing Implementation: offers, CRM, outreach, pitch, retention
 ```
