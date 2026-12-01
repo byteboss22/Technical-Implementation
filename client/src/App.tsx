@@ -33,27 +33,22 @@ export function describeResults({ status, data, dataQuery, error }: PropertiesSt
 
 export default function App({ debounceMs = DEBOUNCE_MS }: { debounceMs?: number }) {
   const [filters, setFilters] = useUrlFilters();
-  const errors = validateFilters(filters);
   const applied = useDebouncedValue(filters, debounceMs);
+  // Validate the debounced value so the error isn't announced mid-typing
+  // (e.g. on the "-" of "-500"); it appears once typing pauses, like results.
+  const errors = validateFilters(applied);
   // null = invalid input: keep showing the last good results instead of refetching
   const queryString = isValid(applied) ? toQueryString(applied) : null;
   useSyncQueryToUrl(queryString);
 
   const properties = useProperties(queryString);
-  const { status, data, error, retry } = properties;
+  const { status, data, dataQuery, error, retry } = properties;
   const { favorites, toggleFavorite, persisted } = useFavorites();
   const [sponsor, setSponsor] = useState<Sponsor | null>(null);
 
-  // When the panel holding focus (empty/error) is replaced by results, move
-  // focus to the Listings heading instead of letting it fall to <body>.
+  // Skip-link target, and where focus goes if an empty/error panel is removed
+  // while focused (see Panel in LoadStates.tsx).
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const focusHeadingOnResult = useRef(false);
-  useEffect(() => {
-    if (status === 'success' && focusHeadingOnResult.current) {
-      focusHeadingOnResult.current = false;
-      headingRef.current?.focus();
-    }
-  }, [status, data]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,8 +63,9 @@ export default function App({ debounceMs = DEBOUNCE_MS }: { debounceMs?: number 
 
   return (
     <>
+      {/* Lands on the Listings heading (after the filters), matching its text. */}
       <a
-        href="#main"
+        href="#listings-heading"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-white focus:px-4 focus:py-2"
       >
         Skip to listings
@@ -82,7 +78,7 @@ export default function App({ debounceMs = DEBOUNCE_MS }: { debounceMs?: number 
       </header>
 
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-6 lg:grid-cols-[1fr_18rem]">
-        <main id="main" tabIndex={-1} className="flex flex-col gap-6">
+        <main id="main" className="flex min-w-0 flex-col gap-6">
           <SearchFilters value={filters} onChange={setFilters} errors={errors} />
 
           <section aria-labelledby="listings-heading" aria-busy={loading}>
@@ -108,17 +104,13 @@ export default function App({ debounceMs = DEBOUNCE_MS }: { debounceMs?: number 
               <ErrorState
                 kind={error.kind}
                 retrying={loading}
-                onRetry={() => {
-                  focusHeadingOnResult.current = true;
-                  retry();
-                }}
+                onRetry={retry}
+                focusFallbackRef={headingRef}
               />
             ) : data && data.length === 0 ? (
               <EmptyState
-                onClear={() => {
-                  focusHeadingOnResult.current = true;
-                  setFilters(DEFAULT_FILTERS);
-                }}
+                onClear={dataQuery ? () => setFilters(DEFAULT_FILTERS) : undefined}
+                focusFallbackRef={headingRef}
               />
             ) : (
               <ul
@@ -139,7 +131,7 @@ export default function App({ debounceMs = DEBOUNCE_MS }: { debounceMs?: number 
         </main>
 
         {sponsor && (
-          <div>
+          <div className="min-w-0">
             <SponsorBanner sponsor={sponsor} />
           </div>
         )}

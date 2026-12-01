@@ -27,7 +27,7 @@ export function SponsorBanner({ sponsor }: SponsorBannerProps) {
         className="h-16 w-16 shrink-0 rounded object-cover"
       />
 
-      <div className="flex-1">
+      <div className="min-w-0 flex-1 break-words">
         <p id={tagId} className="text-xs font-semibold uppercase tracking-wide text-sponsor-label">
           Sponsored
         </p>

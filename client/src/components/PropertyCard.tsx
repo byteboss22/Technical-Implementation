@@ -36,16 +36,9 @@ export function PropertyCard({
       aria-labelledby={titleId}
       className="relative flex h-full flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md"
     >
-      <img
-        src={imageUrl}
-        alt={imageAlt}
-        width={800}
-        height={600}
-        loading="lazy"
-        className="aspect-[4/3] w-full object-cover"
-      />
-
-      <div className="flex flex-1 flex-col gap-2 p-4">
+      {/* Content precedes the photo in the DOM so screen readers hear the
+          title first; `order-first` on the image keeps the photo on top. */}
+      <div className="flex flex-1 flex-col gap-2 break-words p-4">
         <Heading id={titleId} className="text-lg font-semibold leading-snug">
           <a
             href={`/properties/${id}`}
@@ -68,10 +61,21 @@ export function PropertyCard({
         </ul>
       </div>
 
+      <img
+        src={imageUrl}
+        alt={imageAlt}
+        width={800}
+        height={600}
+        loading="lazy"
+        className="order-first aspect-[4/3] w-full object-cover"
+      />
+
       <button
         type="button"
         aria-pressed={isFavorite}
-        aria-label={`Favorite ${title}`}
+        // Street address keeps the name unique if two listings share a title.
+        // The name stays fixed; aria-pressed carries the on/off state.
+        aria-label={`Favorite ${title}, ${address.street}`}
         onClick={() => onToggleFavorite(id)}
         className="absolute right-3 top-3 z-10 inline-flex min-h-target min-w-target items-center justify-center rounded-full bg-white/95 shadow ring-1 ring-slate-300 hover:bg-white"
       >

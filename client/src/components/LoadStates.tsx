@@ -1,18 +1,64 @@
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import type { LoadErrorKind } from '../api';
 
 const panelClass = 'rounded-lg border border-slate-300 bg-slate-50 p-6';
 const buttonClass =
   'mt-4 inline-flex min-h-target items-center rounded-md bg-brand px-4 font-semibold text-white hover:bg-brand-hover aria-disabled:cursor-wait aria-disabled:opacity-70';
 
-export function EmptyState({ onClear }: { onClear: () => void }) {
+/**
+ * A status panel that, if it is removed while it holds focus, hands focus to
+ * `focusFallbackRef` so keyboard and screen-reader users aren't dropped on
+ * <body>. Covers every removal path (a click on Try again or Clear filters,
+ * or an automatic reconnect) and never moves focus the user put elsewhere.
+ * The layout-effect cleanup runs before React removes the panel's DOM nodes,
+ * so `contains(document.activeElement)` still sees the focused button.
+ */
+function Panel({
+  children,
+  focusFallbackRef,
+}: {
+  children: ReactNode;
+  focusFallbackRef?: RefObject<HTMLElement | null>;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    const fallback = focusFallbackRef?.current; // the Listings heading never unmounts
+    return () => {
+      if (node?.contains(document.activeElement)) fallback?.focus();
+    };
+  }, [focusFallbackRef]);
+
   return (
-    <div className={panelClass}>
+    <div ref={ref} className={panelClass}>
+      {children}
+    </div>
+  );
+}
+
+export interface EmptyStateProps {
+  /** Omit when no filters are applied: there is nothing to clear. */
+  onClear?: () => void;
+  focusFallbackRef?: RefObject<HTMLElement | null>;
+}
+
+export function EmptyState({ onClear, focusFallbackRef }: EmptyStateProps) {
+  if (!onClear) {
+    return (
+      <Panel focusFallbackRef={focusFallbackRef}>
+        <h3 className="text-lg font-semibold">No homes are listed right now</h3>
+        <p className="mt-1 text-muted">Please check back soon.</p>
+      </Panel>
+    );
+  }
+  return (
+    <Panel focusFallbackRef={focusFallbackRef}>
       <h3 className="text-lg font-semibold">No homes match these filters</h3>
       <p className="mt-1 text-muted">Try a lower minimum price or a different property type.</p>
       <button type="button" onClick={onClear} className={buttonClass}>
         Clear filters
       </button>
-    </div>
+    </Panel>
   );
 }
 
@@ -36,12 +82,13 @@ export interface ErrorStateProps {
   onRetry: () => void;
   /** True while a retry is in flight. Uses aria-disabled so focus stays on the button. */
   retrying: boolean;
+  focusFallbackRef?: RefObject<HTMLElement | null>;
 }
 
-export function ErrorState({ kind, onRetry, retrying }: ErrorStateProps) {
+export function ErrorState({ kind, onRetry, retrying, focusFallbackRef }: ErrorStateProps) {
   const { title, body } = ERROR_COPY[kind];
   return (
-    <div className={panelClass}>
+    <Panel focusFallbackRef={focusFallbackRef}>
       <h3 className="text-lg font-semibold">{title}</h3>
       <p className="mt-1 text-muted">{body}</p>
       <button
@@ -54,6 +101,6 @@ export function ErrorState({ kind, onRetry, retrying }: ErrorStateProps) {
       >
         {retrying ? 'Retrying…' : 'Try again'}
       </button>
-    </div>
+    </Panel>
   );
 }

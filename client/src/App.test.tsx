@@ -115,7 +115,7 @@ describe('App: validation', () => {
     await waitFor(() => expect(status()).toHaveTextContent('Showing all 3'));
 
     fireEvent.change(minPrice(), { target: { value: '-5' } });
-    expect(minPrice()).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => expect(minPrice()).toHaveAttribute('aria-invalid', 'true'));
     expect(minPrice()).toHaveAccessibleDescription(
       expect.stringContaining('Enter a whole number of dollars')
     );
@@ -126,7 +126,32 @@ describe('App: validation', () => {
     expect(window.location.search).toBe('');
 
     fireEvent.change(minPrice(), { target: { value: '200000000' } });
-    expect(minPrice()).toHaveAccessibleDescription(expect.stringContaining('100,000,000 or less'));
+    await waitFor(() =>
+      expect(minPrice()).toHaveAccessibleDescription(expect.stringContaining('100,000,000 or less'))
+    );
+  });
+
+  it('flags text a number input would silently drop, e.g. "500k" (Gemini review #1)', async () => {
+    const user = userEvent.setup();
+    const { propertyCalls } = installApi();
+    render(<App debounceMs={0} />);
+    await waitFor(() => expect(status()).toHaveTextContent('Showing all 3'));
+
+    await user.type(minPrice(), '500k');
+    expect(minPrice()).toHaveValue('500k');
+    await waitFor(() => expect(minPrice()).toHaveAttribute('aria-invalid', 'true'));
+    expect(propertyCalls()).not.toContain('/api/properties?minPrice=500k');
+  });
+
+  it('waits for typing to pause before showing the error (Gemini review #6)', async () => {
+    installApi();
+    render(<App debounceMs={300} />);
+    await waitFor(() => expect(status()).toHaveTextContent('Showing all 3'));
+
+    fireEvent.change(minPrice(), { target: { value: '-' } });
+    expect(minPrice()).not.toHaveAttribute('aria-invalid'); // not mid-keystroke
+    fireEvent.change(minPrice(), { target: { value: '-500' } });
+    await waitFor(() => expect(minPrice()).toHaveAttribute('aria-invalid', 'true'));
   });
 });
 
@@ -159,6 +184,60 @@ describe('App: empty and error states', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(status()).toHaveTextContent('Showing all 3'));
     expect(screen.getByRole('heading', { name: 'Listings' })).toHaveFocus();
+  });
+
+  it('does not steal focus when a failed retry later recovers in the background (Gemini review #2)', async () => {
+    const user = userEvent.setup();
+    const { queue } = installApi();
+    queue.push({ status: 500 }, { status: 500 }); // initial load and the manual retry both fail
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'Something went wrong on our end' });
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible());
+
+    // User moves on to the form; then the connection comes back.
+    await user.click(minPrice());
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(status()).toHaveTextContent('Showing all 3'));
+    expect(minPrice()).toHaveFocus();
+  });
+
+  it('moves focus to Listings when an automatic reconnect removes the focused Try again button (ChatGPT review #2)', async () => {
+    const user = userEvent.setup();
+    const onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    const { queue } = installApi();
+    queue.push('network-error');
+    render(<App />);
+
+    await screen.findByRole('heading', { name: "You're offline" });
+    await user.click(minPrice());
+    await user.tab({ shift: false }); // price -> type
+    await user.tab(); // type -> reset
+    await user.tab(); // reset -> Try again
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+
+    onLine.mockReturnValue(true);
+    act(() => {
+      window.dispatchEvent(new Event('online')); // no click: the app retries on its own
+    });
+    await waitFor(() => expect(status()).toHaveTextContent('Showing all 3'));
+    expect(screen.getByRole('heading', { name: 'Listings' })).toHaveFocus();
+  });
+
+  it('offers no Clear button when nothing is filtered and nothing is listed', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string) =>
+        reply(u.includes('/sponsors') ? { status: 404 } : { status: 200, body: [] })
+      )
+    );
+    render(<App />);
+    await waitFor(() => expect(status()).toHaveTextContent('No properties are listed right now.'));
+    expect(screen.getByRole('heading', { name: 'No homes are listed right now' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
   });
 
   it('explains an offline failure and retries automatically when back online', async () => {
@@ -206,7 +285,9 @@ describe('App: favorites', () => {
     installApi();
     const { unmount } = render(<App />);
     const card = await screen.findByRole('article', { name: villa.title });
-    await user.click(within(card).getByRole('button', { name: `Favorite ${villa.title}` }));
+    await user.click(
+      within(card).getByRole('button', { name: `Favorite ${villa.title}, ${villa.address.street}` })
+    );
     unmount();
 
     render(<App />);
@@ -225,6 +306,21 @@ describe('App: favorites', () => {
 });
 
 describe('App: accessibility', () => {
+  it('skip link targets the Listings heading, past the filters (ChatGPT review #1)', async () => {
+    const user = userEvent.setup();
+    installApi();
+    render(<App />);
+    await waitFor(() => expect(status()).toHaveTextContent('Showing all 3'));
+
+    await user.tab();
+    const skip = screen.getByRole('link', { name: 'Skip to listings' });
+    expect(skip).toHaveFocus(); // first Tab stop
+    expect(skip).toHaveAttribute('href', '#listings-heading');
+    const target = screen.getByRole('heading', { name: 'Listings' });
+    expect(target).toHaveAttribute('id', 'listings-heading');
+    expect(target).toHaveAttribute('tabindex', '-1'); // focusable by fragment navigation
+  });
+
   it('has no axe violations with results loaded', async () => {
     installApi();
     const { container } = render(<App />);
