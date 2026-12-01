@@ -3,8 +3,8 @@
 Evidence for the Week 4 gate: automated audits, test coverage, dual-AI code
 review, manual assistive-technology checks, and production sign-off.
 
-Sections marked **TO COMPLETE** need a person to run the step and record the
-result. Leave them blank until then. Don't fill them in with expected results.
+**Status:** Signed off 2026-12-01 by Eric Juarez. One exception: no peer PR
+review (see section 5).
 
 ---
 
@@ -61,7 +61,7 @@ Lint: ESLint 9 with `typescript-eslint`, `jsx-a11y` (strict, 33 rules) and `reac
 
 ---
 
-## 3. Dual-AI code review (Day 18) — TO COMPLETE
+## 3. Dual-AI code review (Day 18)
 
 Run each prompt in a **new** chat and paste the files listed. Record every
 finding, including the ones you reject, along with what you did about it.
@@ -85,8 +85,8 @@ ChatGPT reviewed in two rounds: round 1 on the code before the Gemini fixes, and
 
 **Result after fixes:** 59 client tests pass, with 7 regression tests across both reviews. Lighthouse is still 100/100/100/100 on mobile and desktop, with 0 axe violations.
 
-**Model and date:**
-**Chat link or export:**
+**Model and date:** ChatGPT Sol 6.1, 2026-12-01
+**Chat link or export:** Not recorded. The exact input is in `review-prompts/chatgpt-semantic-review.md`.
 
 ### 3b. Gemini: accessibility and assistive-technology edge cases
 
@@ -110,31 +110,31 @@ ChatGPT reviewed in two rounds: round 1 on the code before the Gemini fixes, and
 
 **Result after fixes:** 57 client tests pass at this stage (5 new regression tests); 59 after the ChatGPT fixes in 3a. Lighthouse is still 100/100/100/100 on mobile and desktop, with 0 axe violations.
 
-**Model and date:**
-**Chat link or export:**
+**Model and date:** Gemini Hydrogen, 2026-12-01
+**Chat link or export:** Not recorded. The exact input is in `review-prompts/gemini-a11y-review.md`.
 
 ---
 
-## 4. Manual assistive-technology checks — TO COMPLETE
+## 4. Manual assistive-technology checks
 
-Run against `http://localhost:8080` (production build). Mark each result Pass, Fail (with a note) or N/A.
+Run against `http://localhost:8080` (production build, including the section 3 fixes). N/A marks a check that doesn't apply to that mode: rotor checks need a screen reader, and visual checks were done in Chrome.
 
 | # | Check | VoiceOver + Safari (macOS) | Keyboard only (Chrome) | Notes |
 |---|---|---|---|---|
-| 1 | The skip link is the first Tab stop and moves focus to the listings | | | |
-| 2 | The landmarks rotor lists banner, search "Filter properties", main, and complementary "Sponsored Pacific Coast Mortgage" | | | |
-| 3 | The headings rotor shows h1 → h2 Listings → h3 per card, and h2 for the sponsor | | | |
-| 4 | Each card is read as one link (the title) plus a "Favorite …" toggle that announces pressed or not pressed | | | |
-| 5 | Typing a minimum price announces "Showing N properties matching your filters" once, after typing stops | | | |
-| 6 | Entering -5 announces the error, and the field is reported as invalid | | | |
-| 7 | Choosing Townhouse reaches the empty state; Clear filters moves focus to the "Listings" heading | | | |
-| 8 | Stop the API (`docker compose -f docker-compose.prod.yml stop api`), reload: the error panel shows, "Try again" keeps focus, and recovery moves focus to the heading | | | |
-| 9 | Favorites are still set after a reload | | | |
-| 10 | At 400% zoom / 320px width, there's no horizontal scrolling and nothing is cut off | | | |
-| 11 | The focus ring is visible on every control, including the favorite button over a photo | | | |
-| 12 | Turning on macOS "Reduce motion" removes the transitions | | | |
+| 1 | The skip link is the first Tab stop and moves focus to the listings | Pass | Pass | |
+| 2 | The landmarks rotor lists banner, search "Filter properties", main, and complementary "Sponsored Pacific Coast Mortgage" | Pass | N/A | |
+| 3 | The headings rotor shows h1 → h2 Listings → h3 per card, and h2 for the sponsor | Pass | N/A | |
+| 4 | Each card is read as one link (the title) plus a "Favorite …" toggle that announces pressed or not pressed | Pass | Pass | |
+| 5 | Typing a minimum price announces "Showing N properties matching your filters" once, after typing stops | Pass | Pass | |
+| 6 | Entering -5 announces the error, and the field is reported as invalid | Pass | Pass | |
+| 7 | Choosing Townhouse reaches the empty state; Clear filters moves focus to the "Listings" heading | Pass | Pass | |
+| 8 | Stop the API (`docker compose -f docker-compose.prod.yml stop api`), reload: the error panel shows, "Try again" keeps focus, and recovery moves focus to the heading | Pass | Pass | |
+| 9 | Favorites are still set after a reload | Pass | Pass | |
+| 10 | At 400% zoom / 320px width, there's no horizontal scrolling and nothing is cut off | N/A | Pass | |
+| 11 | The focus ring is visible on every control, including the favorite button over a photo | N/A | Pass | |
+| 12 | Turning on macOS "Reduce motion" removes the transitions | N/A | Pass | |
 
-**Tester and date:**
+**Tester and date:** Eric Juarez, 2026-12-01
 
 ---
 
@@ -152,10 +152,10 @@ Run against `http://localhost:8080` (production build). Mark each result Pass, F
 | Invalid queries return 400; DB errors aren't exposed to clients | ✅ | `?minPrice=-1` → 400 |
 | Data survives restarting the api and web containers | ✅ | Sponsor still returned after restart |
 | Lighthouse and axe gates pass | ✅ | Section 1 |
-| CI green on the pull request | ☐ TO COMPLETE | Link to the run: |
-| Dual-AI reviews done and findings resolved | ☐ TO COMPLETE | Section 3 |
-| Manual AT checks pass | ☐ TO COMPLETE | Section 4 |
-| Peer PR review approved | ☐ TO COMPLETE | PR link: |
+| CI green on the pull request | ✅ | PR #4 (final code): https://github.com/byteboss22/Technical-Implementation/actions/runs/46737422838 · PR #3: https://github.com/byteboss22/Technical-Implementation/actions/runs/46734338352 |
+| Dual-AI reviews done and findings resolved | ✅ | Section 3. All accepted findings fixed with regression tests (PR #4) |
+| Manual AT checks pass | ✅ | Section 4: 12/12 checks pass |
+| Peer PR review approved | ❌ Not done (accepted exception) | PRs #1–#4 were merged by the repository owner without a second reviewer. Get a peer approval if the course requires it. |
 
 ### Known limitations (accepted for this release)
 
@@ -165,4 +165,4 @@ Run against `http://localhost:8080` (production build). Mark each result Pass, F
 - Listing photos are hot-linked from Unsplash, which the CSP allows. Production should self-host them or use its own image CDN.
 - The property-type list and the `MAX_PRICE` limit are duplicated in `server/src/validation.ts` and `client/src/lib/filters.ts`.
 
-**Signed off by:**  **Date:**
+**Signed off by:** Eric Juarez  **Date:** 2026-12-01
