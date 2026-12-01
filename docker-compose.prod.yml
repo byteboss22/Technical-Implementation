@@ -1,0 +1,81 @@
+# Production-like stack: compiled API, nginx-served client with same-origin /api.
+#   docker compose -f docker-compose.prod.yml up -d --build --wait
+#   open http://localhost:8080
+# Audits (Lighthouse + axe-core, reports in ./reports):
+#   docker compose -f docker-compose.prod.yml run --rm --build audit
+name: real-estate-prod
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata-prod:/var/lib/postgresql/data
+      - ./server/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [prod-net]
+
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: 5000
+      DATABASE_URL: ${DATABASE_URL}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [prod-net]
+
+  web:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [prod-net]
+
+  audit:
+    profiles: [audit]
+    build:
+      context: ./audit
+    depends_on:
+      web:
+        condition: service_healthy
+    # Share web's network namespace so the site is audited as http://localhost,
+    # which browsers treat as a secure context (like production HTTPS). Auditing
+    # http://web instead makes Chrome ignore COOP and fail the HTTPS checks.
+    network_mode: "service:web"
+    environment:
+      TARGET_URL: http://localhost/
+    volumes:
+      - ./reports:/reports
+
+volumes:
+  pgdata-prod:
+
+networks:
+  prod-net:

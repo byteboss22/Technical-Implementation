@@ -1,0 +1,147 @@
+# Release Evidence — Week 4
+
+Evidence for the Week 4 gate: automated audits, test coverage, dual-AI code
+review, manual assistive-technology checks, and production sign-off.
+
+Sections marked **TO COMPLETE** need a person to run the step and record the
+result. Leave them blank until then. Don't fill them in with expected results.
+
+---
+
+## 1. Automated accessibility and quality audits (Days 16–17)
+
+**Run on:** 2026-12-01, against the production build (`docker-compose.prod.yml`: nginx + compiled API)
+**Tooling:** Lighthouse 13.6.0, axe-core 4.14.1 (`@axe-core/cli`), headless Chromium 156, all running inside the `audit` container
+**Reproduce:** `docker compose -f docker-compose.prod.yml up -d --build --wait && docker compose -f docker-compose.prod.yml run --rm --build audit`
+**Reports:** `reports/` locally. In CI they're uploaded as the `audit-reports` artifact.
+
+| Run | Performance | Accessibility | Best practices | SEO |
+|---|---|---|---|---|
+| Lighthouse mobile | 100 | 100 | 100 | 100 |
+| Lighthouse desktop | 100 | 100 | 100 | 100 |
+
+Mobile metrics: LCP 1.7 s · CLS 0 · TBT 0 ms
+
+| axe-core page (WCAG 2.0/2.1 A + AA + best-practice) | Violations | Incomplete |
+|---|---|---|
+| `/` (all listings) | 0 | 0 |
+| `/?minPrice=800000` (filtered) | 0 | 0 |
+| `/?propertyType=townhouse` (empty state) | 0 | 0 |
+
+### Findings fixed during the audit
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Best practices 74: `is-on-https`, `redirects-http`, `errors-in-console` (COOP header ignored) | The audit loaded the site at `http://web/`. Browsers only treat HTTPS or `localhost` as secure, so Chrome ignored the COOP header and logged an error. | The audit container now shares the web container's network and loads `http://localhost/`. That matches how the app behaves over HTTPS in production. |
+| SEO: `robots-txt` invalid | The SPA fallback returned `index.html` for `/robots.txt` | Added `client/public/robots.txt` |
+| No favicon | — | Added `client/public/favicon.svg` |
+| axe only ran 1 of 3 URLs | `@axe-core/cli` breaks query strings when given a comma-separated URL list | Run axe once per URL |
+| No meta description | — | Added description and `theme-color` to `index.html` |
+
+### Gates enforced in CI (`audit/check-results.mjs`)
+
+- Accessibility = 100 (mobile and desktop)
+- Best practices ≥ 95
+- SEO ≥ 90
+- 0 axe violations on every audited page
+- Performance is only reported, with a warning below 80. It isn't a hard gate because performance scores swing too much on shared CI runners.
+
+Automated tools catch roughly 20–50% of accessibility problems. Section 4 covers the manual checks.
+
+---
+
+## 2. Automated tests
+
+| Package | Suites | Tests | Includes |
+|---|---|---|---|
+| client | 6 | 52 | roles and accessible names, label binding, Tab order, Enter/Space activation, focus after content changes, live-region text, debounce, URL sync, offline/error/empty states, favorites persistence and fallback, axe-core scans per component and on the full page |
+| server | 1 | 11 | query validation (negative, decimal, exponent, array, unknown type, max bound) |
+
+Lint: ESLint 9 with `typescript-eslint`, `jsx-a11y` (strict, 33 rules) and `react-hooks`. Zero warnings allowed.
+
+---
+
+## 3. Dual-AI code review (Day 18) — TO COMPLETE
+
+Run each prompt in a **new** chat and paste the files listed. Record every
+finding, including the ones you reject, along with what you did about it.
+
+### 3a. ChatGPT: semantic HTML validation
+
+**Files to paste:** `client/src/App.tsx`, `client/src/components/PropertyCard.tsx`, `client/src/components/SponsorBanner.tsx`, `client/src/components/SearchFilters.tsx`, `client/src/components/LoadStates.tsx`, `client/index.html`
+
+> You are reviewing a React + TypeScript real-estate listing page for semantic HTML correctness. Review only what is in the files I paste. For each issue, give the file, element, what is wrong, the HTML/ARIA spec or WCAG 2.1 criterion it breaks, and a concrete fix. Check specifically: landmark structure (header/main/aside/search), heading hierarchy (h1→h2→h3, no skipped levels), list semantics, the `<article>` card pattern with a stretched link (`::after` overlay) and a separate button, `aria-labelledby` and `aria-describedby` wiring, form labelling, and any redundant or conflicting ARIA. Say "no issue" for areas that are correct rather than inventing problems.
+
+| # | Finding | File | Severity | Decision (accept/reject + why) | Fix / commit |
+|---|---|---|---|---|---|
+| | | | | | |
+
+**Model and date:**
+**Chat link or export:**
+
+### 3b. Gemini: accessibility and assistive-technology edge cases
+
+**Files to paste:** the same files plus `client/src/hooks/useProperties.ts` and `client/src/hooks/useFavorites.ts`
+
+> You are an accessibility specialist reviewing a React listing page for assistive-technology behaviour (VoiceOver, NVDA, JAWS, TalkBack, keyboard-only users, voice control, 200–400% zoom). Review only the code I paste. Focus on edge cases automated tools miss: live-region timing (a `role="status"` count that updates after a 300 ms debounce; a field error inside an always-rendered `aria-live="polite"` region), focus management when the empty/error panel is replaced by results, `aria-pressed` toggle buttons named "Favorite <title>", `aria-disabled` on a retrying button, the stretched-link card pattern with screen-reader browse modes, the "Sponsored" landmark naming, `type="number"` inputs with screen readers and voice control, reduced motion, and reflow at 320 CSS px. For each issue give the AT/browser pairing affected, the WCAG 2.1 criterion, how to reproduce it, and a fix. Say "no issue" where behaviour is correct.
+
+| # | Finding | AT / browser | WCAG | Decision (accept/reject + why) | Fix / commit |
+|---|---|---|---|---|---|
+| | | | | | |
+
+**Model and date:**
+**Chat link or export:**
+
+---
+
+## 4. Manual assistive-technology checks — TO COMPLETE
+
+Run against `http://localhost:8080` (production build). Mark each result Pass, Fail (with a note) or N/A.
+
+| # | Check | VoiceOver + Safari (macOS) | Keyboard only (Chrome) | Notes |
+|---|---|---|---|---|
+| 1 | The skip link is the first Tab stop and moves focus to the listings | | | |
+| 2 | The landmarks rotor lists banner, search "Filter properties", main, and complementary "Sponsored Pacific Coast Mortgage" | | | |
+| 3 | The headings rotor shows h1 → h2 Listings → h3 per card, and h2 for the sponsor | | | |
+| 4 | Each card is read as one link (the title) plus a "Favorite …" toggle that announces pressed or not pressed | | | |
+| 5 | Typing a minimum price announces "Showing N properties matching your filters" once, after typing stops | | | |
+| 6 | Entering -5 announces the error, and the field is reported as invalid | | | |
+| 7 | Choosing Townhouse reaches the empty state; Clear filters moves focus to the "Listings" heading | | | |
+| 8 | Stop the API (`docker compose -f docker-compose.prod.yml stop api`), reload: the error panel shows, "Try again" keeps focus, and recovery moves focus to the heading | | | |
+| 9 | Favorites are still set after a reload | | | |
+| 10 | At 400% zoom / 320px width, there's no horizontal scrolling and nothing is cut off | | | |
+| 11 | The focus ring is visible on every control, including the favorite button over a photo | | | |
+| 12 | Turning on macOS "Reduce motion" removes the transitions | | | |
+
+**Tester and date:**
+
+---
+
+## 5. Production sign-off (Day 20)
+
+| Check | Status | Evidence |
+|---|---|---|
+| Multi-stage production images build from scratch (`--no-cache`) | ✅ 2026-12-01 | web 76 MB (nginx), api 249 MB (Node 24, prod deps only) |
+| Production stack starts healthy (`up --wait`) | ✅ | Health checks on db, api and web |
+| API runs as non-root with `NODE_ENV=production` | ✅ | `whoami` → `node` |
+| Database not published to the host in production | ✅ | `docker compose port db 5432` → none |
+| Same-origin `/api` through nginx (no CORS needed in production) | ✅ | `curl :8080/api/properties` |
+| Security headers (CSP, nosniff, Referrer-Policy, Permissions-Policy, COOP) | ✅ | `curl -I :8080/` |
+| Hashed assets cached for 1 year; `index.html` not cached | ✅ | nginx `expires` |
+| Invalid queries return 400; DB errors aren't exposed to clients | ✅ | `?minPrice=-1` → 400 |
+| Data survives restarting the api and web containers | ✅ | Sponsor still returned after restart |
+| Lighthouse and axe gates pass | ✅ | Section 1 |
+| CI green on the pull request | ☐ TO COMPLETE | Link to the run: |
+| Dual-AI reviews done and findings resolved | ☐ TO COMPLETE | Section 3 |
+| Manual AT checks pass | ☐ TO COMPLETE | Section 4 |
+| Peer PR review approved | ☐ TO COMPLETE | PR link: |
+
+### Known limitations (accepted for this release)
+
+- The Postgres credentials in `.env.example` are development defaults. A real deployment needs secrets from the hosting platform and TLS in front of nginx.
+- Favorites are saved per browser (localStorage). Saving them to a user account needs authentication, which is out of scope.
+- The listing detail route (`/properties/:id`) currently falls back to the list page.
+- Listing photos are hot-linked from Unsplash, which the CSP allows. Production should self-host them or use its own image CDN.
+- The property-type list and the `MAX_PRICE` limit are duplicated in `server/src/validation.ts` and `client/src/lib/filters.ts`.
+
+**Signed off by:**  **Date:**
