@@ -41,13 +41,26 @@ describe('PropertyCard', () => {
 
   it('has an independent favorite toggle that reports its pressed state', () => {
     const { rerender, onToggleFavorite } = renderCard(false);
-    const button = screen.getByRole('button', { name: `Favorite ${property.title}` });
+    // Street address keeps names unique when titles repeat (Gemini review #4)
+    const button = screen.getByRole('button', {
+      name: 'Favorite Mid-Century Modern Villa, 1428 Elm Avenue',
+    });
     expect(button).toHaveAttribute('aria-pressed', 'false');
 
     rerender(
       <PropertyCard property={property} isFavorite onToggleFavorite={onToggleFavorite} />
     );
     expect(button).toHaveAttribute('aria-pressed', 'true');
+    // The name must not change with state; aria-pressed carries it.
+    expect(button).toHaveAccessibleName('Favorite Mid-Century Modern Villa, 1428 Elm Avenue');
+  });
+
+  it('puts the title before the photo in reading order (Gemini review #5)', () => {
+    renderCard();
+    const heading = screen.getByRole('heading', { level: 3 });
+    const img = screen.getByRole('img');
+    expect(heading.compareDocumentPosition(img) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(img).toHaveClass('order-first'); // still shown on top visually
   });
 
   it('is keyboard operable: Tab reaches link then favorite; Enter and Space toggle', async () => {

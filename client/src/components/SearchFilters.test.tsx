@@ -28,7 +28,9 @@ describe('SearchFilters', () => {
   it('binds every control to an explicit label, with a hint on min price', () => {
     render(<Harness />);
     const price = screen.getByLabelText('Minimum price');
-    expect(price).toHaveAttribute('type', 'number');
+    // text + numeric keypad: raw input reaches validation (Gemini review #1)
+    expect(price).toHaveAttribute('type', 'text');
+    expect(price).toHaveAttribute('inputmode', 'numeric');
     expect(price).toHaveAccessibleDescription('In US dollars, for example 500000');
     expect(screen.getByLabelText('Property type').tagName).toBe('SELECT');
   });
@@ -50,7 +52,7 @@ describe('SearchFilters', () => {
     render(<Harness />);
     await user.type(screen.getByLabelText('Minimum price'), '9');
     await user.click(screen.getByRole('button', { name: 'Reset filters' }));
-    expect(screen.getByLabelText('Minimum price')).toHaveValue(null);
+    expect(screen.getByLabelText('Minimum price')).toHaveValue('');
     expect(screen.getByLabelText('Property type')).toHaveValue('all');
   });
 

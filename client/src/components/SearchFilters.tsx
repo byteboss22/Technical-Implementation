@@ -44,10 +44,12 @@ export function SearchFilters({ value, onChange, errors = {} }: SearchFiltersPro
         <input
           id={minPriceId}
           name="minPrice"
-          type="number"
+          // type="text" + inputMode="numeric": numeric keypad on mobile, but the
+          // raw string reaches validation (type="number" reports "" for input
+          // like "500k" or "5-") and the mouse wheel can't change the value.
+          type="text"
           inputMode="numeric"
-          min={0}
-          step={10000}
+          autoComplete="off"
           value={value.minPrice}
           aria-invalid={errors.minPrice ? true : undefined}
           aria-describedby={

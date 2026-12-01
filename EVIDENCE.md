@@ -54,7 +54,7 @@ Automated tools catch roughly 20–50% of accessibility problems. Section 4 cove
 
 | Package | Suites | Tests | Includes |
 |---|---|---|---|
-| client | 6 | 52 | roles and accessible names, label binding, Tab order, Enter/Space activation, focus after content changes, live-region text, debounce, URL sync, offline/error/empty states, favorites persistence and fallback, axe-core scans per component and on the full page |
+| client | 6 | 59 | roles and accessible names, label binding, Tab order, Enter/Space activation, focus after content changes, live-region text, debounce, URL sync, offline/error/empty states, favorites persistence and fallback, axe-core scans per component and on the full page |
 | server | 1 | 11 | query validation (negative, decimal, exponent, array, unknown type, max bound) |
 
 Lint: ESLint 9 with `typescript-eslint`, `jsx-a11y` (strict, 33 rules) and `react-hooks`. Zero warnings allowed.
@@ -72,9 +72,18 @@ finding, including the ones you reject, along with what you did about it.
 
 > You are reviewing a React + TypeScript real-estate listing page for semantic HTML correctness. Review only what is in the files I paste. For each issue, give the file, element, what is wrong, the HTML/ARIA spec or WCAG 2.1 criterion it breaks, and a concrete fix. Check specifically: landmark structure (header/main/aside/search), heading hierarchy (h1→h2→h3, no skipped levels), list semantics, the `<article>` card pattern with a stretched link (`::after` overlay) and a separate button, `aria-labelledby` and `aria-describedby` wiring, form labelling, and any redundant or conflicting ARIA. Say "no issue" for areas that are correct rather than inventing problems.
 
+ChatGPT reviewed in two rounds: round 1 on the code before the Gemini fixes, and round 2 on the regenerated packet after them.
+
 | # | Finding | File | Severity | Decision (accept/reject + why) | Fix / commit |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1-1 / R2-1 | "Skip to listings" targets `#main`, which starts with the filters, so the link lands somewhere other than where its text says | `App.tsx` | Medium | **Accept.** Confirmed: the next Tab after the skip link reached "Minimum price". | `href="#listings-heading"`. That heading already has `tabIndex={-1}`, and `tabIndex` was removed from `<main>`. Test: "skip link targets the Listings heading…" |
+| R1-2 | Focus moves to Listings on a later success even after the user has tabbed away | `App.tsx` | Medium | **Accept. Already fixed** by Gemini #2 before round 2, which ChatGPT confirmed. Superseded by R2-2's fix. | See R2-2 |
+| R1-3 | `min={0}` + `step={10000}` make a value like 805001 a native step mismatch the hint doesn't mention | `SearchFilters.tsx` | Low | **Accept. Already fixed:** the switch to `type="text"` (Gemini #1) removed the native step rule; any whole-dollar amount is valid. ChatGPT confirmed this in round 2. | See Gemini #1 |
+| R1-4 | An unfiltered empty result says "No homes match these filters" and offers Clear filters | `App.tsx`, `LoadStates.tsx` | Low | **Accept. Already fixed** with Gemini #2; ChatGPT confirmed this in round 2. | `EmptyState` without `onClear` shows "No homes are listed right now" and has no button |
+| R2-2 | An automatic reconnect removes the focused "Try again" button and focus drops to `<body>`; focus was only handed off after a click | `App.tsx` | Medium | **Accept.** I reproduced it: the new test fails on the old code. | The flag-based approach was replaced: `Panel` (`LoadStates.tsx`) moves focus to Listings only if the panel is removed **while it contains focus**. That covers clicks, Clear filters and automatic reconnects, and never moves focus the user has put elsewhere. Test: "moves focus to Listings when an automatic reconnect removes the focused Try again button" |
+| — | Landmarks, heading hierarchy, list semantics, card pattern, labels/ARIA wiring, document shell | all | — | No issue (agree) | — |
+
+**Result after fixes:** 59 client tests pass, with 7 regression tests across both reviews. Lighthouse is still 100/100/100/100 on mobile and desktop, with 0 axe violations.
 
 **Model and date:**
 **Chat link or export:**
@@ -87,7 +96,19 @@ finding, including the ones you reject, along with what you did about it.
 
 | # | Finding | AT / browser | WCAG | Decision (accept/reject + why) | Fix / commit |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | `type="number"` reports `""` for input like `500k` or `5-`, so no error is shown and the filter silently resets; the mouse wheel can change the value | Firefox (any letters); Chrome (`e`, `-`, `+`, `.` combinations); all AT | 3.3.1, 3.2.2 | **Accept.** Confirmed: the browser sanitizes the value before React sees it. | `SearchFilters.tsx`: `type="text"` + `inputMode="numeric"`. Test: "flags text a number input would silently drop" |
+| 2 | Focus-on-result flag stays set after a failed retry, so a later background reconnect moves focus to "Listings" from wherever the user is. "Clear filters" is a no-op when no filters are set | Keyboard, all screen readers | 2.4.3, 3.2.2 | **Accept (highest severity).** I reproduced it: the new test fails on the old code. | Fixed first with a flag reset, then replaced by the general fix in 3a R2-2: focus moves only if the panel held focus when it was removed. `EmptyState` has no Clear button when nothing is filtered. Tests: "does not steal focus…", "offers no Clear button…" |
+| 3 | Transitions lack `motion-reduce:transition-none` | Reduce Motion users | 2.3.3 (AAA) | **Reject: already handled.** `index.css` sets `transition-duration: 0.01ms !important` for every element under `prefers-reduced-motion: reduce`. Gemini wasn't shown that file and noted this possibility. | None (manual check #12 in section 4 covers it) |
+| 4a | "Favorite <title>" isn't unique if two listings share a title | VO rotor, NVDA Elements List, Voice Control | 2.4.6 | **Accept.** Cheap and prevents ambiguity. | `PropertyCard.tsx`: label is `Favorite <title>, <street>` |
+| 4b | Voice Control users may say "Unfavorite …" | Voice Control | 2.5.3 | **Reject.** A fixed name plus `aria-pressed` is the recommended ARIA toggle pattern; changing the name would double-announce state. 2.5.3 applies to visible text labels and this button is icon-only. | None. Test asserts the name stays fixed across states |
+| 5a | Image comes before the title in reading order | TalkBack, iOS VO, NVDA/JAWS browse mode | 1.3.2 (UX) | **Accept.** | Heading first in the DOM; image moved after it with `order-first` so it still renders on top. Image isn't focusable, so focus order is unaffected |
+| 5b | Each card has 6–8 browse-mode stops; drop the "Home details" list | Mobile screen readers | 2.4.4 (UX) | **Reject.** The list is accurate semantics and announces "3 items", which helps; one stop per piece of content is expected in browse mode. | None |
+| 5c | The stretched-link overlay blocks text selection inside the card | Mouse users | — | **Accept as a known tradeoff** of the stretched-link pattern, which the prompt asked to keep. | Not fixed |
+| 6 | Field error is announced mid-keystroke (on the "-" of "-500") | NVDA, JAWS, VoiceOver | 4.1.3 | **Accept.** | `App.tsx`: errors come from the debounced value, so they appear when typing pauses, like results. Test: "waits for typing to pause…" |
+| 7 | No `min-w-0` / `break-words`; long unbroken titles or names could force horizontal scroll at 320px | 400% zoom / 320px | 1.4.10 | **Accept.** Confirmed: `lg:grid-cols-[1fr_18rem]` lets `1fr` grow to fit the longest word. | `min-w-0` on `<main>` and the sponsor column; `break-words` on card content and sponsor text |
+| — | `role="status"` timing, `aria-disabled` retry button, "Sponsored <business>" landmark | All | — | No issue (agree) | — |
+
+**Result after fixes:** 57 client tests pass at this stage (5 new regression tests); 59 after the ChatGPT fixes in 3a. Lighthouse is still 100/100/100/100 on mobile and desktop, with 0 axe violations.
 
 **Model and date:**
 **Chat link or export:**
