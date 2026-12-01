@@ -46,6 +46,35 @@ npm test            # Vitest (client: Testing Library + axe-core)
 npm run build
 ```
 
+Server integration tests need a disposable database (CI provides one). Locally, with the dev stack running:
+
+```bash
+docker compose exec db psql -U postgres -c "CREATE DATABASE real_estate_test"   # once
+cd server && TEST_DATABASE_URL=postgres://postgres:postgres_secure_pass@localhost:5432/real_estate_test npm test
+```
+
+## Database migrations
+
+`server/db/migrations/NNN_name.sql` files are applied in order when the API starts, each once, recorded in `schema_migrations`. Add a new numbered file to change the schema; never edit one that has shipped. `003_seed_demo.sql` holds the demo market data (all agents and companies are fictional).
+
+## Admin API (partner onboarding and reports)
+
+Set `ADMIN_TOKEN` in `.env`. Admin routes return 404 when it's unset. All requests need `Authorization: Bearer $ADMIN_TOKEN`.
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/admin/sponsors` | Add a sponsor (`status: "preview"` returns a `previewToken` for outreach; `"active"` goes live). Headline ≤ 65 characters. One active sponsor per placement per territory. |
+| `PATCH /api/admin/sponsors/:id` | Change status: `preview`, `active`, `paused`, `ended` |
+| `PUT /api/admin/properties/:id/featured` | Feature a listing: `{ "days": 30, "priceCents": 9500 }`. Maximum of 3 at once. |
+| `DELETE /api/admin/properties/:id/featured` | Stop featuring a listing |
+| `GET /api/admin/reports?month=2026-12` | Impressions, unique clicks, CTR and eCPC per partner |
+
+Sponsor previews are viewable at `/?sponsorPreview=<token>`. First-of-month partner reports as Markdown:
+
+```bash
+docker compose exec api npm run report -- --month 2026-12
+```
+
 Lighthouse and axe-core audits of the production build run in Docker. Reports go to `reports/`:
 
 ```bash
@@ -58,8 +87,8 @@ Gates: accessibility 100, best practices ≥ 95, SEO ≥ 90, 0 axe violations. R
 
 ```
 shared/types.ts        Shared Property/Sponsor contracts
-server/                Express API (GET /health, /api/properties, /api/sponsors)
-server/db/init.sql     Schema + seed data
+server/                Express API: listings, sponsors, leads, tracking, admin, reports
+server/db/migrations/  Schema migrations + demo seed data
 client/                React + Vite + Tailwind front end
 audit/                 Lighthouse + axe-core runner image
 .github/workflows/     CI: lint, typecheck, test, build, audits
