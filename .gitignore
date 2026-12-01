@@ -5,3 +5,7 @@ build/
 pgdata/
 npm-debug.log*
 .DS_Store
+
+# Empty mountpoints Docker creates for ./shared bind mounts
+client/shared/
+server/shared/
