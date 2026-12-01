@@ -5,14 +5,18 @@ import { rateLimit } from 'express-rate-limit';
 import type { Pool } from 'pg';
 import {
   MAX_FEATURED,
+  NMLS_REQUIRED,
   isId,
   isUuid,
+  parseAgentInput,
   parseEvents,
   parseFeatured,
   parseLead,
   parseMonth,
+  parsePartnerPlan,
+  parsePropertyInput,
   parseSponsorInput,
-  parseSponsorStatus,
+  parseSponsorUpdate,
 } from './inputs';
 import { toProperty, toPropertyDetail, toSponsor } from './mappers';
 import { buildMonthlyReport } from './reports';
@@ -307,10 +311,10 @@ export function createApp({
       try {
         const result = await pool.query(
           `INSERT INTO sponsors (id, business_name, headline, cta_text, target_url, logo_url, logo_alt,
-                                 placement, category, territory, status, preview_token, monthly_price_cents)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+                                 placement, category, territory, status, preview_token, monthly_price_cents, nmls_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
           [id, s.businessName, s.headline, s.ctaText, s.targetUrl, s.logoUrl, s.logoAlt,
-           s.placement, s.category, s.territory, s.status, token, s.monthlyPriceCents]
+           s.placement, s.category, s.territory, s.status, token, s.monthlyPriceCents, s.nmlsId]
         );
         res.status(201).json({ ...toSponsor(result.rows[0]), previewToken: token, status: s.status });
       } catch (err) {
@@ -326,28 +330,109 @@ export function createApp({
   admin.patch(
     '/sponsors/:id',
     route(async (req, res) => {
-      const parsed = parseSponsorStatus(req.body);
+      const parsed = parseSponsorUpdate(req.body);
       if (!parsed.ok || !isId(req.params.id)) {
         res.status(400).json({ error: parsed.ok ? 'Invalid sponsor id' : parsed.error });
         return;
       }
+      const { status, nmlsId } = parsed.value;
       try {
-        const result = await pool.query('UPDATE sponsors SET status = $1 WHERE id = $2 RETURNING *', [
-          parsed.value,
-          req.params.id,
-        ]);
+        const result = await pool.query(
+          `UPDATE sponsors
+              SET status = COALESCE($1, status),
+                  nmls_id = CASE WHEN $2::boolean THEN $3 ELSE nmls_id END
+            WHERE id = $4 RETURNING *`,
+          [status ?? null, nmlsId !== undefined, nmlsId ?? null, req.params.id]
+        );
         if (result.rowCount === 0) {
           res.status(404).json({ error: 'Sponsor not found' });
           return;
         }
-        res.json({ ...toSponsor(result.rows[0]), status: parsed.value });
+        res.json({ ...toSponsor(result.rows[0]), status: result.rows[0].status });
       } catch (err) {
-        if ((err as { code?: string }).code === '23505') {
+        const code = (err as { code?: string }).code;
+        if (code === '23505') {
           res.status(409).json({ error: 'That slot already has an active sponsor' });
+          return;
+        }
+        if (code === '23514') {
+          // sponsors_mortgage_needs_nmls
+          res.status(400).json({ error: NMLS_REQUIRED });
           return;
         }
         throw err;
       }
+    })
+  );
+
+  /** Agent intake: sell the Agent Profile seat without a migration. */
+  admin.post(
+    '/agents',
+    route(async (req, res) => {
+      const parsed = parseAgentInput(req.body);
+      if (!parsed.ok) {
+        res.status(400).json({ error: parsed.error });
+        return;
+      }
+      const a = parsed.value;
+      const id = `agent-${randomBytes(4).toString('hex')}`;
+      await pool.query(
+        `INSERT INTO agents (id, full_name, brokerage, email, phone, license_number, partner_plan)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [id, a.fullName, a.brokerage, a.email, a.phone, a.licenseNumber, a.partnerPlan]
+      );
+      // The agent's email stays private: it's only used to deliver leads.
+      res.status(201).json({ id, fullName: a.fullName, brokerage: a.brokerage, partnerPlan: a.partnerPlan });
+    })
+  );
+
+  admin.patch(
+    '/agents/:id',
+    route(async (req, res) => {
+      const parsed = parsePartnerPlan(req.body);
+      if (!parsed.ok || !isId(req.params.id)) {
+        res.status(400).json({ error: parsed.ok ? 'Invalid agent id' : parsed.error });
+        return;
+      }
+      const result = await pool.query(
+        'UPDATE agents SET partner_plan = $1 WHERE id = $2 RETURNING id, full_name, partner_plan',
+        [parsed.value, req.params.id]
+      );
+      if (result.rowCount === 0) {
+        res.status(404).json({ error: 'Agent not found' });
+        return;
+      }
+      const row = result.rows[0];
+      res.json({ id: row.id, fullName: row.full_name, partnerPlan: row.partner_plan });
+    })
+  );
+
+  /** Listing intake: add a realtor's listing (with their consent) so it can be featured. */
+  admin.post(
+    '/properties',
+    route(async (req, res) => {
+      const parsed = parsePropertyInput(req.body);
+      if (!parsed.ok) {
+        res.status(400).json({ error: parsed.error });
+        return;
+      }
+      const p = parsed.value;
+      const agent = await pool.query('SELECT 1 FROM agents WHERE id = $1', [p.agentId]);
+      if (agent.rowCount === 0) {
+        res.status(400).json({ error: `Unknown agentId ${p.agentId}: create the agent first` });
+        return;
+      }
+      const id = `prop-${randomBytes(4).toString('hex')}`;
+      const result = await pool.query(
+        `INSERT INTO properties (id, title, street, city, state, zip_code, price, bedrooms, bathrooms,
+                                 square_feet, image_url, image_alt, property_type, description, agent_id,
+                                 agent_consent_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
+         RETURNING *, false AS featured`,
+        [id, p.title, p.street, p.city, p.state, p.zipCode, p.price, p.bedrooms, p.bathrooms,
+         p.squareFeet, p.imageUrl, p.imageAlt, p.propertyType, p.description, p.agentId]
+      );
+      res.status(201).json(toProperty(result.rows[0]));
     })
   );
 

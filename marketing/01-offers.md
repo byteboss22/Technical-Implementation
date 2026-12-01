@@ -73,7 +73,7 @@ Sponsors will compare our **effective cost per click (eCPC)** with the **$2.50â€
 | Area | Applies to | Rule we follow |
 |---|---|---|
 | **RESPA Section 8** | Lender, title and insurance sponsors (settlement service providers) | Sponsors pay a flat monthly **advertising fee at fair market value** for a placement. We **never** charge per referral or per closed loan, and never pay or reward realtors for steering buyers to a sponsor. |
-| **NMLS ID** | Mortgage sponsors | Mortgage ads must show the company's (and, where applicable, the loan officer's) NMLS ID. Collect it at onboarding. **Product gap:** the banner has no NMLS field yet, so until one is added, include the ID in the headline or on the landing page. |
+| **NMLS ID** | Mortgage sponsors | Mortgage ads must show the company's (and, where applicable, the loan officer's) NMLS ID. Collected at onboarding and shown on the banner as "NMLS #â€¦". The API and database refuse to put a mortgage sponsor live without one. |
 | **California DRE** | Realtors | Listing pages show the agent's DRE license number (implemented on the detail page). |
 | **Fair Housing Act** | Everyone | Targeting is by **geography and listing only**. We never offer targeting by race, religion, national origin, sex, disability, familial status or other protected characteristics. |
 | **FTC advertising disclosures** | Featured and sponsored placements | Always labeled, as above. |

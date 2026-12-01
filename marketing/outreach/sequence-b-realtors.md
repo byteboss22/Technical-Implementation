@@ -11,7 +11,7 @@
 
 ## Before you send
 1. **Capacity:** featured spots are capped at **3**. As of the role-play, all 3 are committed (prop-104, prop-108, and Luis Fairbanks's 1187 North Mentor). While they're full, send the **waitlist** version of Touch 1.
-2. **Can we list it?** The site has **no listing-intake endpoint yet** (product gap), so a new agent's listing can't go live the same day. Don't promise "live this afternoon" until that ships.
+2. **New agent?** Add them and their listing through the admin API first (`POST /api/admin/agents`, then `POST /api/admin/properties` with `agentConsent: true`); see [../pitch/onboarding-checklist.md](../pitch/onboarding-checklist.md#add-the-agent-and-their-listing-new-agents). Same-day go-live is realistic now.
 3. **`{{sample_listing_url}}`:** a live listing page with the inquiry form, e.g. `{{demo_url}}/properties/prop-101`, so broker-owners can check what they're agreeing to.
 
 Edits from the assignment's template are marked ✏️, with the reason.
@@ -46,7 +46,7 @@ Edits from the assignment's template are marked ✏️, with the reason.
 > Our three Featured spots are full right now. I'm keeping a short list for the next one (same terms: 30 days free, no card, no contract), and in the meantime I can show you the Agent Profile, which puts "Schedule a tour" and "Message" buttons on all your listings.
 
 **On "yes":**
-1. Add the listing to the site. **Product gap:** this needs a migration today; a listing-intake endpoint is in the backlog.
+1. If the listing isn't on the site yet, add the agent and listing ([onboarding checklist](../pitch/onboarding-checklist.md#add-the-agent-and-their-listing-new-agents)).
 2. Feature it for 30 days, free:
    ```bash
    curl -s -X PUT localhost:5001/api/admin/properties/<property-id>/featured \

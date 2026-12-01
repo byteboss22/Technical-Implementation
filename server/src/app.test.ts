@@ -329,6 +329,136 @@ describe.skipIf(!TEST_DATABASE_URL)('API (integration, real Postgres)', () => {
     });
   });
 
+  describe('NMLS ID on mortgage sponsors (compliance)', () => {
+    const mortgage = (over: Record<string, unknown> = {}) => ({
+      businessName: 'Sample Lender',
+      headline: 'Pre-approved in 24 hours.',
+      ctaText: 'Get Pre-Approved',
+      targetUrl: 'https://example.com/?utm_source=neighborhood-homes',
+      logoUrl: '/sponsor-logos/apex-lending.svg',
+      logoAlt: 'Sample Lender logo',
+      category: 'mortgage',
+      ...over,
+    });
+
+    it('is exposed on the public sponsor so the banner can show it', async () => {
+      const res = await request(app).get('/api/sponsors').expect(200);
+      expect(res.body.nmlsId).toBe('DEMO-0001');
+    });
+
+    it('allows a preview without one, but never a live mortgage ad without one', async () => {
+      const draft = await request(app).post('/api/admin/sponsors').set(auth).send(mortgage()).expect(201);
+      expect(draft.body.nmlsId).toBeNull();
+
+      await request(app).patch('/api/admin/sponsors/spon-01').set(auth).send({ status: 'ended' }).expect(200);
+      const blocked = await request(app)
+        .patch(`/api/admin/sponsors/${draft.body.id}`).set(auth).send({ status: 'active' }).expect(400);
+      expect(blocked.body.error).toMatch(/NMLS/);
+
+      const live = await request(app)
+        .patch(`/api/admin/sponsors/${draft.body.id}`).set(auth)
+        .send({ status: 'active', nmlsId: '1234567' }).expect(200);
+      expect(live.body).toMatchObject({ status: 'active', nmlsId: '1234567' });
+    });
+
+    it('rejects creating an active mortgage sponsor without one', async () => {
+      await request(app).patch('/api/admin/sponsors/spon-01').set(auth).send({ status: 'ended' }).expect(200);
+      const res = await request(app).post('/api/admin/sponsors').set(auth).send(mortgage({ status: 'active' })).expect(400);
+      expect(res.body.error).toMatch(/NMLS/);
+    });
+
+    it('is also enforced by the database', async () => {
+      await expect(pool.query("UPDATE sponsors SET nmls_id = NULL WHERE id = 'spon-01'")).rejects.toThrow(
+        /sponsors_mortgage_needs_nmls/
+      );
+    });
+
+    it('validates the format and needs at least one field to update', async () => {
+      await request(app).patch('/api/admin/sponsors/spon-01').set(auth).send({ nmlsId: 'not valid!' }).expect(400);
+      await request(app).patch('/api/admin/sponsors/spon-01').set(auth).send({}).expect(400);
+    });
+  });
+
+  describe('listing and agent intake (the Luis Fairbanks role-play flow)', () => {
+    const agentBody = {
+      fullName: 'Luis Fairbanks',
+      brokerage: 'Luis Fairbanks Homes',
+      email: 'luis.fairbanks@luis-fairbanks-homes.example',
+      phone: '(626) 555-0100',
+      licenseNumber: 'DRE #DEMO-0107',
+    };
+    const listing = (agentId: string, over: Record<string, unknown> = {}) => ({
+      agentConsent: true,
+      agentId,
+      title: 'North Mentor Craftsman',
+      address: { street: '1187 North Mentor Avenue', city: 'Pasadena', state: 'CA', zipCode: '91104' },
+      price: 1325000,
+      bedrooms: 3,
+      bathrooms: 2.5,
+      squareFeet: 1980,
+      imageUrl: 'https://images.unsplash.com/photo-1570129477492-45c003edd2be?auto=format&fit=crop&w=800&q=80',
+      imageAlt: 'Two-story craftsman home with a covered porch',
+      propertyType: 'single-family',
+      ...over,
+    });
+
+    it('adds the agent and listing, features it, sells the Profile seat, and routes inquiries to him', async () => {
+      const agent = await request(app).post('/api/admin/agents').set(auth).send(agentBody).expect(201);
+      expect(agent.body).toMatchObject({ fullName: 'Luis Fairbanks', partnerPlan: 'none' });
+      expect(JSON.stringify(agent.body)).not.toContain('@'); // agent email never returned
+
+      const prop = await request(app).post('/api/admin/properties').set(auth).send(listing(agent.body.id)).expect(201);
+      expect(prop.body).toMatchObject({ title: 'North Mentor Craftsman', featured: false, bathrooms: 2.5 });
+
+      // 3rd and last featured spot (the free 30-day trial)
+      await request(app).put(`/api/admin/properties/${prop.body.id}/featured`).set(auth).send({ days: 30 }).expect(200);
+      const grid = await request(app).get('/api/properties').expect(200);
+      expect(grid.body.slice(0, 3).map((p: { id: string }) => p.id)).toContain(prop.body.id);
+
+      const lead = { propertyId: prop.body.id, kind: 'tour', name: 'B', email: 'b@example.com', message: 'Saturday?' };
+      await request(app).post('/api/leads').send(lead).expect(404); // no Profile seat yet
+
+      await request(app).patch(`/api/admin/agents/${agent.body.id}`).set(auth).send({ partnerPlan: 'profile' }).expect(200);
+      await request(app).post('/api/leads').send(lead).expect(201);
+      expect(deliverLead).toHaveBeenCalledWith(
+        expect.objectContaining({ agentId: agent.body.id, to: 'luis.fairbanks@luis-fairbanks-homes.example' })
+      );
+
+      const detail = await request(app).get(`/api/properties/${prop.body.id}`).expect(200);
+      expect(detail.body.agent).toMatchObject({ fullName: 'Luis Fairbanks', directContact: true, licenseNumber: 'DRE #DEMO-0107' });
+    });
+
+    it("refuses a listing without the agent's consent", async () => {
+      const res = await request(app)
+        .post('/api/admin/properties').set(auth).send(listing('agent-01', { agentConsent: undefined })).expect(400);
+      expect(res.body.error).toMatch(/permission/);
+    });
+
+    it.each([
+      [{ agentId: 'agent-nope' }, /Unknown agentId/],
+      [{ imageUrl: 'https://evil.example/photo.jpg' }, /CSP/],
+      [{ imageAlt: '' }, /imageAlt/],
+      [{ bathrooms: 2.3 }, /bathrooms/],
+      [{ address: { street: 'x', city: 'y', state: 'CA', zipCode: 'abc' } }, /ZIP/],
+      [{ propertyType: 'castle' }, /propertyType/],
+    ])('validates listing input %#', async (over, error) => {
+      const res = await request(app).post('/api/admin/properties').set(auth).send(listing('agent-01', over)).expect(400);
+      expect(res.body.error).toMatch(error);
+    });
+
+    it('validates agent input', async () => {
+      await request(app).post('/api/admin/agents').set(auth).send({ ...agentBody, email: 'nope' }).expect(400);
+      await request(app).post('/api/admin/agents').set(auth).send({ ...agentBody, licenseNumber: '' }).expect(400);
+      await request(app).patch('/api/admin/agents/agent-01').set(auth).send({ partnerPlan: 'gold' }).expect(400);
+      await request(app).patch('/api/admin/agents/agent-nope').set(auth).send({ partnerPlan: 'profile' }).expect(404);
+    });
+
+    it('requires the admin token', async () => {
+      await request(app).post('/api/admin/agents').send(agentBody).expect(401);
+      await request(app).post('/api/admin/properties').send(listing('agent-01')).expect(401);
+    });
+  });
+
   describe('errors', () => {
     it('returns 400 for malformed JSON and 413 for oversized bodies', async () => {
       await request(app).post('/api/leads').set('Content-Type', 'application/json').send('{bad').expect(400);

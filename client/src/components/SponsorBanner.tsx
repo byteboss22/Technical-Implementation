@@ -51,6 +51,10 @@ export function SponsorBanner({ sponsor, pageViewId, layout = 'wide' }: SponsorB
           {businessName}
         </h2>
         <p>{headline}</p>
+        {sponsor.nmlsId && (
+          // Mortgage advertising must identify the lender's NMLS ID.
+          <p className="mt-1 text-sm text-muted">NMLS #{sponsor.nmlsId}</p>
+        )}
         {preview && (
           <p className="mt-2 inline-block rounded border border-dashed border-sponsor-label px-2 py-0.5 text-sm font-medium text-sponsor-label">
             Preview: not live yet, and not shown to other visitors

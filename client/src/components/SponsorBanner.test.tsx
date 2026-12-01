@@ -20,6 +20,13 @@ describe('SponsorBanner', () => {
     expect(screen.getByRole('img', { name: sponsor.logoAlt })).toBeInTheDocument();
   });
 
+  it('shows the NMLS ID on mortgage ads, and nothing when there is none', () => {
+    const { rerender } = render(<SponsorBanner sponsor={sponsor} />);
+    expect(screen.getByText('NMLS #DEMO-0001')).toBeVisible();
+    rerender(<SponsorBanner sponsor={{ ...sponsor, category: 'insurance', nmlsId: null }} />);
+    expect(screen.queryByText(/NMLS/)).not.toBeInTheDocument();
+  });
+
   it('has a CTA link whose name starts with the visible text and names the sponsor', () => {
     render(<SponsorBanner sponsor={sponsor} />);
     const cta = screen.getByRole('link');

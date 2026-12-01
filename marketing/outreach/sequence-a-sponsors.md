@@ -79,7 +79,7 @@ Where `{{category_word}}` is "title and escrow", "home inspection" or "home insu
 ```bash
 curl -s -X POST localhost:5001/api/admin/sponsors \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"businessName":"{{company}}","headline":"Pre-approved in 24 hours. NMLS #{{nmls}}","ctaText":"Start Pre-Approval","category":"mortgage","targetUrl":"https://example.com/?utm_source=neighborhood-homes&utm_medium=sponsor&utm_campaign=preview","logoUrl":"/sponsor-logos/apex-lending.svg","logoAlt":"{{company}} logo","status":"preview"}'
+  -d '{"businessName":"{{company}}","headline":"Pre-approved in 24 hours.","nmlsId":"{{nmls}}","ctaText":"Start Pre-Approval","category":"mortgage","targetUrl":"https://example.com/?utm_source=neighborhood-homes&utm_medium=sponsor&utm_campaign=preview","logoUrl":"/sponsor-logos/apex-lending.svg","logoAlt":"{{company}} logo","status":"preview"}'
 # → share {{demo_url}}/?sponsorPreview=<previewToken>
 ```
 

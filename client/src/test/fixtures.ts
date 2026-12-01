@@ -48,6 +48,7 @@ export const sponsor: Sponsor = {
   logoAlt: 'Pacific Coast Mortgage geometric triangle corporate emblem',
   placement: 'header',
   category: 'mortgage',
+  nmlsId: 'DEMO-0001',
   preview: false,
 };
 
@@ -62,6 +63,7 @@ export const detailSponsor: Sponsor = {
   logoAlt: 'Foothill Shield Home Insurance shield logo',
   placement: 'detail',
   category: 'insurance',
+  nmlsId: null,
 };
 
 export const previewSponsor: Sponsor = {

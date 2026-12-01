@@ -51,7 +51,7 @@ Simulated calendar: Touch 1 = 2026-12-01, Touch 2 = 2026-12-04, Touch 3 = 2026-1
 >
 > Eric · Neighborhood Homes · *[CAN-SPAM footer]*
 
-> **Note:** "NMLS ID on the ad" depends on the **NMLS field product gap** ([../pitch/onboarding-checklist.md](../pitch/onboarding-checklist.md#product-gaps-found-during-onboarding-backlog)). Until it ships, the ID goes in the headline. Elena's reply makes this the top backlog item.
+> **Update:** the NMLS ID field shipped after this role-play: it shows on the banner, and a mortgage sponsor can't go live without it. This reply can be sent as written.
 
 ## Sequence B: realtors (Gemini role-play)
 
@@ -81,7 +81,7 @@ Simulated calendar: Touch 1 = 2026-12-01, Touch 2 = 2026-12-05 (sent only after 
 >
 > Eric · Neighborhood Homes · *[CAN-SPAM footer]*
 
-> ⚠️ **Can't actually be sent yet:** the site has no way to add a new agent's listing (see the product gaps below). Today, adding 1187 North Mentor would take a database migration.
+> **Update:** listing intake shipped after this role-play (`POST /api/admin/properties`, which requires the agent's consent). 1187 North Mentor can now go live the same day, so this reply can be sent once it's added.
 
 **To Alicia Ekwueme (P008)**
 
@@ -125,7 +125,7 @@ Simulated calendar: Touch 1 = 2026-12-01, Touch 2 = 2026-12-05 (sent only after 
 
 | Gap | Raised by | Why it matters |
 |---|---|---|
-| **No way to add a new agent's listing to the site** | Luis (P007) said yes and we couldn't fulfill it | The Featured offer can't be delivered to new agents. Needs a listing-intake admin endpoint (later, an IDX feed with permission) |
+| **No way to add a new agent's listing to the site** | Luis (P007) said yes and we couldn't fulfill it | ✅ Fixed: `POST /api/admin/properties` (requires `agentConsent`) |
 | **No NMLS ID field on sponsor banners** | Elena (P058) | Mortgage ads must show it |
 | Inquiries are logged, not emailed | Alicia (P008) asked exactly where leads go | "Straight to your email" needs transactional email to be true in production |
 | No admin endpoint for agents | Luis's Agent Profile call | A $150 Profile seat can't be sold self-serve |

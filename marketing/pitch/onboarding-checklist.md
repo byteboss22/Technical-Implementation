@@ -31,14 +31,15 @@ API=localhost:5001/api/admin
 | Headline | **65 characters max** (60 recommended) | The API rejects longer headlines |
 | Button text | 30 characters max, an action ("Check Eligibility") | |
 | Target URL | `https://…` with UTM tags: `utm_source=neighborhood-homes&utm_medium=sponsor&utm_campaign=<placement>-<territory>` | So the partner sees our traffic in their own analytics |
-| **NMLS ID** (lenders) | Company NMLS #, and loan officer NMLS # if named | Required on mortgage advertising. **Product gap:** no banner field yet, so put it in the headline or on the landing page. |
+| **NMLS ID** (lenders) | Company NMLS # (`nmlsId`) | Required on mortgage advertising. Shown on the banner as "NMLS #…". **A mortgage sponsor can't go live without one**: the API and database both refuse. |
 
 ### 3. Create the sponsor as a preview
 
 ```bash
 curl -s -X POST $API/sponsors -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{
   "businessName": "Sunline Home Lending",
-  "headline": "Pre-approved in 24 hours. NMLS #000000 (demo)",
+  "headline": "Pre-approved in 24 hours. Local loan officers.",
+  "nmlsId": "DEMO-0056",
   "ctaText": "Get Pre-Approved",
   "targetUrl": "https://example.com/?utm_source=neighborhood-homes&utm_medium=sponsor&utm_campaign=header-la-county",
   "logoUrl": "/sponsor-logos/apex-lending.svg",
@@ -56,8 +57,9 @@ The response includes `id` and `previewToken`. Send the partner **http://localho
 
 ```bash
 # If the slot is held by another sponsor, the API answers 409. End or pause that sponsor first.
+# A mortgage sponsor without an NMLS ID gets 400; you can set it in the same call.
 curl -s -X PATCH $API/sponsors/<id> -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"status":"active"}'
+  -H 'Content-Type: application/json' -d '{"status":"active","nmlsId":"<their NMLS #>"}'
 ```
 
 ### 5. Confirmation email (same day)
@@ -75,8 +77,31 @@ Status `Won`, Outreach Stage `Live`, Last Touch today, Next Action "Report on th
 
 ## Realtors
 
+### Add the agent and their listing (new agents)
+1. Get a written **"yes"** for the specific listing. The API requires `"agentConsent": true` and records when it was given.
+2. Add the agent (their email is private and only used to deliver inquiries):
+   ```bash
+   curl -s -X POST $API/agents -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{
+     "fullName": "Luis Fairbanks", "brokerage": "Luis Fairbanks Homes",
+     "email": "luis.fairbanks@luis-fairbanks-homes.example", "phone": "(626) 555-0100",
+     "licenseNumber": "DRE #DEMO-0107"
+   }'
+   ```
+3. Add the listing with the returned agent `id`:
+   ```bash
+   curl -s -X POST $API/properties -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{
+     "agentConsent": true, "agentId": "<agent id>",
+     "title": "North Mentor Craftsman",
+     "address": {"street": "1187 North Mentor Avenue", "city": "Pasadena", "state": "CA", "zipCode": "91104"},
+     "price": 1325000, "bedrooms": 3, "bathrooms": 2.5, "squareFeet": 1980,
+     "imageUrl": "https://images.unsplash.com/photo-…", "imageAlt": "<describe the photo>",
+     "propertyType": "single-family", "description": "<optional, up to 2,000 characters>"
+   }'
+   ```
+   Photos must be on `images.unsplash.com` or under `/listing-photos/`, the hosts the site's Content-Security-Policy allows. Alt text is required.
+
 ### Featured Property Spot (free 30-day trial, then $95/month)
-1. Get a written **"yes"** for the specific listing. Never feature a listing without it.
+1. Confirm the written **"yes"** (above).
 2. Feature it:
    ```bash
    curl -s -X PUT $API/properties/<property-id>/featured -H "Authorization: Bearer $ADMIN_TOKEN" \
@@ -89,7 +114,12 @@ Status `Won`, Outreach Stage `Live`, Last Touch today, Next Action "Report on th
 ### Agent Profile & Direct Contact ($150/month)
 1. Stripe Payment Link (recurring $150/month).
 2. Collect: full name, brokerage, the **email for inquiries**, phone, and **DRE license number** (shown on listing pages).
-3. **Product gap:** there's no admin endpoint for agents yet. Add or update the agent with a new numbered migration (`server/db/migrations/00N_agent_<name>.sql`) setting `partner_plan = 'profile'`, or add an endpoint later.
+3. Turn on the seat (or add the agent with `"partnerPlan": "profile"`):
+   ```bash
+   curl -s -X PATCH $API/agents/<agent id> -H "Authorization: Bearer $ADMIN_TOKEN" \
+     -H 'Content-Type: application/json' -d '{"partnerPlan":"profile"}'
+   ```
+   Set it back to `"none"` if they cancel; the contact buttons disappear from their listings.
 4. Test: open one of their listings, then "Schedule a tour" → submit → confirm the inquiry reached the agent's address (dev log: `[lead] #… delivered to agent …`).
 
 ---
@@ -97,10 +127,10 @@ Status `Won`, Outreach Stage `Live`, Last Touch today, Next Action "Report on th
 ## Product gaps found during onboarding (backlog)
 Prioritized by the role-play results ([../outreach/outreach-log.md](../outreach/outreach-log.md#product-gaps-confirmed-by-the-role-plays)):
 
-| Priority | Gap | Raised by | Workaround today | Fix |
-|---|---|---|---|---|
-| **1** | **No way to add a new agent's listing** | Luis Fairbanks said yes; we couldn't deliver | Migration file | `POST /api/admin/properties` (later, a permissioned IDX feed) |
-| **2** | No NMLS ID field on sponsor banners | Elena Marchetti (compliance) | Put it in the headline or landing page | Add an `nmls_id` column and show it on the banner |
-| 3 | Leads are logged, not emailed | Alicia Ekwueme ("where exactly do leads go?") | Dev log | Transactional email (e.g. Postmark or SES) |
-| 4 | No admin endpoint for agents | Luis's Agent Profile call | Migration file | `POST /api/admin/agents` |
-| 5 | No logo upload | — | Host the file in `client/public/sponsor-logos/` | Asset upload to object storage |
+| Priority | Gap | Raised by | Status |
+|---|---|---|---|
+| **1** | No way to add a new agent's listing | Luis Fairbanks said yes; we couldn't deliver | ✅ **Fixed:** `POST /api/admin/properties`, which requires `agentConsent`. Later: a permissioned IDX feed |
+| **2** | No NMLS ID field on sponsor banners | Elena Marchetti (compliance) | ✅ **Fixed:** `nmlsId`, shown on the banner; mortgage sponsors can't go live without it (API + database) |
+| 3 | Leads are logged, not emailed | Alicia Ekwueme ("where exactly do leads go?") | Open: transactional email (e.g. Postmark or SES) |
+| 4 | No admin endpoint for agents | Luis's Agent Profile call | ✅ **Fixed:** `POST /api/admin/agents`, `PATCH /api/admin/agents/:id` |
+| 5 | No logo or listing-photo upload | — | Open: host files in `client/public/`; later, object storage |
