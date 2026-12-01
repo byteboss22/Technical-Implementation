@@ -8,12 +8,14 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint . --max-warnings=0"
+    "lint": "eslint . --max-warnings=0",
+    "report": "tsx src/scripts/monthly-report.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "express-rate-limit": "^8.7.5",
     "pg": "^8.11.5"
   },
   "devDependencies": {
@@ -22,8 +24,10 @@
     "@types/express": "^4.17.21",
     "@types/node": "^20.12.7",
     "@types/pg": "^8.11.5",
+    "@types/supertest": "^7.2.1",
     "eslint": "^9.39.5",
     "globals": "^16.5.0",
+    "supertest": "^7.3.2",
     "tsx": "^4.7.2",
     "typescript": "^5.4.5",
     "typescript-eslint": "^8.74.0",

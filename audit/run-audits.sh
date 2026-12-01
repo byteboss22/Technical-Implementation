@@ -32,10 +32,10 @@ for preset in mobile desktop; do
     --quiet
 done
 
-# Key UI states: default list, filtered list, empty state, invalid input
+# Key UI states: default list, filtered list, empty state (no listing costs $100M)
 # (one axe run per URL; the CLI's comma-separated list mangles query strings).
 i=0
-for query in "" "?minPrice=800000" "?propertyType=townhouse"; do
+for query in "" "?minPrice=800000" "?minPrice=100000000"; do
   i=$((i + 1))
   echo "axe-core: ${TARGET_URL}${query}"
   axe "${TARGET_URL}${query}" \
