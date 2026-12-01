@@ -9,3 +9,6 @@ npm-debug.log*
 # Empty mountpoints Docker creates for ./shared bind mounts
 client/shared/
 server/shared/
+
+# Audit output
+reports/

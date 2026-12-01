@@ -1,7 +1,7 @@
 # Production image: build static assets, serve with nginx.
 # Build from the repo root so shared/ is available:
 #   docker build -f client/Dockerfile -t tech-impl-client:prod .
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY client/package*.json ./
 RUN npm ci
