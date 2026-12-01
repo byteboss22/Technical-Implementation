@@ -111,6 +111,20 @@ export interface SponsorInput {
   territory: string;
   status: 'preview' | 'active';
   monthlyPriceCents: number;
+  nmlsId: string | null;
+}
+
+/** NMLS IDs are numeric; letters and dashes are allowed for clearly-fake demo IDs. */
+const NMLS_RE = /^[A-Za-z0-9-]{1,20}$/;
+export const NMLS_REQUIRED =
+  'Mortgage sponsors need an NMLS ID (nmlsId) before going live: mortgage ads must show it';
+
+function parseNmls(v: unknown): Parsed<string | null> {
+  if (v === undefined || v === null || v === '') return ok(null);
+  if (typeof v !== 'string' || !NMLS_RE.test(v.trim())) {
+    return fail('nmlsId must be 1–20 letters, digits or dashes');
+  }
+  return ok(v.trim());
 }
 
 function isHttpUrl(v: string): boolean {
@@ -151,7 +165,12 @@ export function parseSponsorInput(body: unknown): Parsed<SponsorInput> {
   if (!Number.isInteger(monthlyPriceCents) || (monthlyPriceCents as number) < 0) {
     return fail('monthlyPriceCents must be a non-negative integer');
   }
+  const nmls = parseNmls(body.nmlsId);
+  if (!nmls.ok) return nmls;
+  // Previews may be built before the ID is collected; going live may not.
+  if (category === 'mortgage' && status === 'active' && !nmls.value) return fail(NMLS_REQUIRED);
   return ok({
+    nmlsId: nmls.value,
     businessName,
     headline,
     ctaText,
@@ -168,11 +187,156 @@ export function parseSponsorInput(body: unknown): Parsed<SponsorInput> {
 
 export const SPONSOR_STATUSES = ['preview', 'active', 'paused', 'ended'] as const;
 
-export function parseSponsorStatus(body: unknown): Parsed<(typeof SPONSOR_STATUSES)[number]> {
-  if (!isRecord(body) || !(SPONSOR_STATUSES as readonly unknown[]).includes(body.status)) {
-    return fail(`status must be one of: ${SPONSOR_STATUSES.join(', ')}`);
+export interface SponsorUpdate {
+  status?: (typeof SPONSOR_STATUSES)[number];
+  /** undefined = unchanged */
+  nmlsId?: string | null;
+}
+
+/** PATCH /api/admin/sponsors/:id — change status and/or NMLS ID. */
+export function parseSponsorUpdate(body: unknown): Parsed<SponsorUpdate> {
+  if (!isRecord(body)) return fail('Request body must be a JSON object');
+  const update: SponsorUpdate = {};
+  if (body.status !== undefined) {
+    if (!(SPONSOR_STATUSES as readonly unknown[]).includes(body.status)) {
+      return fail(`status must be one of: ${SPONSOR_STATUSES.join(', ')}`);
+    }
+    update.status = body.status as SponsorUpdate['status'];
   }
-  return ok(body.status as (typeof SPONSOR_STATUSES)[number]);
+  if (body.nmlsId !== undefined) {
+    const nmls = parseNmls(body.nmlsId);
+    if (!nmls.ok) return nmls;
+    update.nmlsId = nmls.value;
+  }
+  if (update.status === undefined && update.nmlsId === undefined) {
+    return fail('Send status and/or nmlsId');
+  }
+  return ok(update);
+}
+
+// ---------------------------------------------------------------- intake
+
+
+export const PARTNER_PLANS = ['none', 'profile'] as const;
+
+export interface AgentInput {
+  fullName: string;
+  brokerage: string;
+  email: string;
+  phone: string;
+  licenseNumber: string;
+  partnerPlan: (typeof PARTNER_PLANS)[number];
+}
+
+export function parseAgentInput(body: unknown): Parsed<AgentInput> {
+  if (!isRecord(body)) return fail('Request body must be a JSON object');
+  const fullName = str(body.fullName, 255);
+  if (!fullName) return fail('fullName is required');
+  const brokerage = str(body.brokerage, 255);
+  if (!brokerage) return fail('brokerage is required');
+  const email = str(body.email, 255);
+  if (!email || !EMAIL_RE.test(email)) return fail('email must be a valid address (inquiries are delivered here)');
+  const phone = str(body.phone, 40);
+  if (!phone || !/^[0-9+().\-\s]{7,40}$/.test(phone)) return fail('phone is invalid');
+  // California DRE license number, shown on listing pages
+  const licenseNumber = str(body.licenseNumber, 40);
+  if (!licenseNumber) return fail('licenseNumber (DRE #) is required');
+  const partnerPlan = body.partnerPlan ?? 'none';
+  if (!(PARTNER_PLANS as readonly unknown[]).includes(partnerPlan)) {
+    return fail(`partnerPlan must be one of: ${PARTNER_PLANS.join(', ')}`);
+  }
+  return ok({ fullName, brokerage, email, phone, licenseNumber, partnerPlan: partnerPlan as AgentInput['partnerPlan'] });
+}
+
+export function parsePartnerPlan(body: unknown): Parsed<AgentInput['partnerPlan']> {
+  if (!isRecord(body) || !(PARTNER_PLANS as readonly unknown[]).includes(body.partnerPlan)) {
+    return fail(`partnerPlan must be one of: ${PARTNER_PLANS.join(', ')}`);
+  }
+  return ok(body.partnerPlan as AgentInput['partnerPlan']);
+}
+
+export const PROPERTY_TYPES_INTAKE = ['single-family', 'condo', 'townhouse'] as const;
+
+/**
+ * Listing photos must come from a host the site's Content-Security-Policy
+ * allows (client/nginx.conf img-src), or the image won't render.
+ */
+export const ALLOWED_IMAGE = /^(https:\/\/images\.unsplash\.com\/|\/listing-photos\/)[\w./?=&%-]+$/;
+
+export interface PropertyInput {
+  agentId: string;
+  title: string;
+  street: string;
+  city: string;
+  state: string;
+  zipCode: string;
+  price: number;
+  bedrooms: number;
+  bathrooms: number;
+  squareFeet: number;
+  imageUrl: string;
+  imageAlt: string;
+  propertyType: (typeof PROPERTY_TYPES_INTAKE)[number];
+  description: string | null;
+}
+
+const intIn = (v: unknown, lo: number, hi: number) =>
+  Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+
+export function parsePropertyInput(body: unknown): Parsed<PropertyInput> {
+  if (!isRecord(body)) return fail('Request body must be a JSON object');
+  // Sequence B rule, enforced: nothing is listed without the listing agent's yes.
+  if (body.agentConsent !== true) {
+    return fail('agentConsent must be true: list a property only with the listing agent\'s written permission');
+  }
+  if (!isId(body.agentId)) return fail('agentId is required');
+  const title = str(body.title, 255);
+  if (!title) return fail('title is required');
+  const address = isRecord(body.address) ? body.address : {};
+  const street = str(address.street, 255);
+  const city = str(address.city, 100);
+  const state = str(address.state, 50);
+  const zipCode = str(address.zipCode, 20);
+  if (!street || !city || !state || !zipCode) return fail('address needs street, city, state and zipCode');
+  if (!/^\d{5}(-\d{4})?$/.test(zipCode)) return fail('address.zipCode must be a US ZIP code');
+  if (!intIn(body.price, 1, 2_000_000_000)) return fail('price must be a whole number of dollars');
+  if (!intIn(body.bedrooms, 0, 50)) return fail('bedrooms must be a whole number from 0 to 50');
+  const bathrooms = body.bathrooms;
+  if (typeof bathrooms !== 'number' || bathrooms < 0 || bathrooms > 50 || (bathrooms * 2) % 1 !== 0) {
+    return fail('bathrooms must be a number from 0 to 50 in steps of 0.5');
+  }
+  if (!intIn(body.squareFeet, 1, 1_000_000)) return fail('squareFeet must be a whole number');
+  const imageUrl = str(body.imageUrl, 2000);
+  if (!imageUrl || !ALLOWED_IMAGE.test(imageUrl)) {
+    return fail('imageUrl must be on images.unsplash.com or under /listing-photos/ (allowed by the site CSP)');
+  }
+  const imageAlt = str(body.imageAlt, 500);
+  if (!imageAlt) return fail('imageAlt is required: describe the photo for screen-reader users');
+  const propertyType = body.propertyType;
+  if (!(PROPERTY_TYPES_INTAKE as readonly unknown[]).includes(propertyType)) {
+    return fail(`propertyType must be one of: ${PROPERTY_TYPES_INTAKE.join(', ')}`);
+  }
+  let description: string | null = null;
+  if (body.description !== undefined && body.description !== null && body.description !== '') {
+    description = str(body.description, 2000);
+    if (!description) return fail('description must be up to 2,000 characters');
+  }
+  return ok({
+    agentId: body.agentId,
+    title,
+    street,
+    city,
+    state,
+    zipCode,
+    price: body.price as number,
+    bedrooms: body.bedrooms as number,
+    bathrooms,
+    squareFeet: body.squareFeet as number,
+    imageUrl,
+    imageAlt,
+    propertyType: propertyType as PropertyInput['propertyType'],
+    description,
+  });
 }
 
 /** Featured Property Spot: guaranteed top-three, so at most 3 at once. */

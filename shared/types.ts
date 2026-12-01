@@ -50,6 +50,8 @@ export interface Sponsor {
   logoAlt: string;
   placement: SponsorPlacement;
   category: 'mortgage' | 'title' | 'insurance' | 'inspection';
+  /** Shown on mortgage ads (required before a mortgage sponsor can go live). */
+  nmlsId: string | null;
   /** True for a prospect's draft shown via a preview link; never tracked. */
   preview: boolean;
 }

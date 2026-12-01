@@ -64,7 +64,10 @@ Set `ADMIN_TOKEN` in `.env`. Admin routes return 404 when it's unset. All reques
 | Method and path | Purpose |
 |---|---|
 | `POST /api/admin/sponsors` | Add a sponsor (`status: "preview"` returns a `previewToken` for outreach; `"active"` goes live). Headline ≤ 65 characters. One active sponsor per placement per territory. |
-| `PATCH /api/admin/sponsors/:id` | Change status: `preview`, `active`, `paused`, `ended` |
+| `PATCH /api/admin/sponsors/:id` | Change `status` (`preview`, `active`, `paused`, `ended`) and/or `nmlsId`. Mortgage sponsors need an `nmlsId` to go live. |
+| `POST /api/admin/agents` | Add a listing agent (name, brokerage, private inquiry email, phone, DRE #, `partnerPlan`) |
+| `PATCH /api/admin/agents/:id` | `{ "partnerPlan": "profile" }` turns on Schedule a tour / Message for their listings; `"none"` turns it off |
+| `POST /api/admin/properties` | Add a listing. Requires `"agentConsent": true`. Photo must be on `images.unsplash.com` or under `/listing-photos/` (site CSP). |
 | `PUT /api/admin/properties/:id/featured` | Feature a listing: `{ "days": 30, "priceCents": 9500 }`. Maximum of 3 at once. |
 | `DELETE /api/admin/properties/:id/featured` | Stop featuring a listing |
 | `GET /api/admin/reports?month=2026-12` | Impressions, unique clicks, CTR and eCPC per partner |

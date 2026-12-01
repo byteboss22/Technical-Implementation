@@ -52,6 +52,7 @@ export function toSponsor(row: any) {
     logoAlt: row.logo_alt,
     placement: row.placement,
     category: row.category,
+    nmlsId: row.nmls_id ?? null,
     preview: row.status !== 'active',
   };
 }
