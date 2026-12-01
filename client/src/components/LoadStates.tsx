@@ -75,6 +75,10 @@ const ERROR_COPY: Record<LoadErrorKind, { title: string; body: string }> = {
     title: 'Something went wrong on our end',
     body: 'Please try again in a moment.',
   },
+  'not-found': {
+    title: "We couldn't find that",
+    body: 'It may have been removed. Please try again in a moment.',
+  },
 };
 
 export interface ErrorStateProps {

@@ -1,17 +1,42 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PropertyCard } from './PropertyCard';
-import { property } from '../test/fixtures';
+import { featuredProperty, property } from '../test/fixtures';
 import { expectNoAxeViolations } from '../test/axe';
+import { renderWithRouter } from '../test/render';
 
-function renderCard(isFavorite = false) {
+function renderCard(isFavorite = false, p = property) {
   const onToggleFavorite = vi.fn();
-  const utils = render(
-    <PropertyCard property={property} isFavorite={isFavorite} onToggleFavorite={onToggleFavorite} />
+  const utils = renderWithRouter(
+    <PropertyCard property={p} isFavorite={isFavorite} onToggleFavorite={onToggleFavorite} />
   );
   return { ...utils, onToggleFavorite };
 }
+
+describe('PropertyCard: Featured Property Spot', () => {
+  it('shows a visible Featured badge that screen readers hear as a paid placement', () => {
+    renderCard(false, featuredProperty);
+    const card = screen.getByRole('article', { name: featuredProperty.title });
+    expect(card).toHaveTextContent('Featured, paid placement');
+    expect(screen.getByText('Featured')).toBeVisible();
+  });
+
+  it('shows no badge on regular listings', () => {
+    renderCard();
+    expect(screen.queryByText(/Featured/)).not.toBeInTheDocument();
+  });
+
+  it('keeps exactly two tab stops and no axe violations when featured', async () => {
+    const user = userEvent.setup();
+    const { container } = renderCard(false, featuredProperty);
+    await user.tab();
+    expect(screen.getByRole('link')).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button')).toHaveFocus();
+    await expectNoAxeViolations(container);
+  });
+});
 
 describe('PropertyCard', () => {
   it('is an article named by its title heading', () => {

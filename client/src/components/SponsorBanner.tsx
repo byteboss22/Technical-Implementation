@@ -1,23 +1,39 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { Sponsor } from '@shared/types';
+import { sponsorClickUrl } from '../api';
+import { useImpression } from '../lib/tracking';
 
 export interface SponsorBannerProps {
   sponsor: Sponsor;
+  /** Enables impression tracking and the counting click redirect. */
+  pageViewId?: string;
+  /** "stacked" for narrow columns such as the detail-page sidebar. */
+  layout?: 'wide' | 'stacked';
 }
 
 /**
  * Complementary landmark, named "Sponsored <business>" so screen reader users
  * can tell paid content apart from listings before they reach the link.
+ * Previews (outreach demo links) are labelled as such and never tracked.
  */
-export function SponsorBanner({ sponsor }: SponsorBannerProps) {
+export function SponsorBanner({ sponsor, pageViewId, layout = 'wide' }: SponsorBannerProps) {
   const tagId = useId();
   const headingId = useId();
-  const { businessName, headline, ctaText, targetUrl, logoUrl, logoAlt } = sponsor;
+  const ref = useRef<HTMLElement>(null);
+  const { businessName, headline, ctaText, logoUrl, logoAlt, preview, placement } = sponsor;
+
+  useImpression(
+    ref,
+    pageViewId && !preview
+      ? { subjectType: 'sponsor', subjectId: sponsor.id, placement, pageViewId }
+      : null
+  );
 
   return (
     <aside
+      ref={ref}
       aria-labelledby={`${tagId} ${headingId}`}
-      className="flex flex-col gap-4 rounded-lg border border-sponsor-border bg-sponsor-bg p-4 sm:flex-row sm:items-center"
+      className={`flex flex-col gap-4 rounded-lg border border-sponsor-border bg-sponsor-bg p-4 ${layout === 'wide' ? 'sm:flex-row sm:items-center' : ''}`}
     >
       <img
         src={logoUrl}
@@ -35,10 +51,15 @@ export function SponsorBanner({ sponsor }: SponsorBannerProps) {
           {businessName}
         </h2>
         <p>{headline}</p>
+        {preview && (
+          <p className="mt-2 inline-block rounded border border-dashed border-sponsor-label px-2 py-0.5 text-sm font-medium text-sponsor-label">
+            Preview: not live yet, and not shown to other visitors
+          </p>
+        )}
       </div>
 
       <a
-        href={targetUrl}
+        href={pageViewId ? sponsorClickUrl(sponsor, pageViewId) : sponsor.targetUrl}
         rel="sponsored noopener"
         className="inline-flex min-h-target items-center justify-center rounded-md bg-brand px-4 font-semibold text-white hover:bg-brand-hover"
       >

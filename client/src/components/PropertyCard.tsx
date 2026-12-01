@@ -1,12 +1,8 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import type { Property } from '@shared/types';
-
-const currency = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 0,
-});
-const number = new Intl.NumberFormat('en-US');
+import { track, useImpression } from '../lib/tracking';
+import { formatPrice, formatNumber } from '../lib/format';
 
 export interface PropertyCardProps {
   property: Property;
@@ -14,6 +10,10 @@ export interface PropertyCardProps {
   onToggleFavorite: (id: string) => void;
   /** Heading level for the card title; default h3 (cards sit under an h2 "Listings"). */
   headingLevel?: 'h2' | 'h3' | 'h4';
+  /** Enables partner analytics for this page view (impression + click). */
+  pageViewId?: string;
+  /** Listings query string, so "Back to listings" on the detail page restores it. */
+  fromSearch?: string;
 }
 
 /**
@@ -26,29 +26,48 @@ export function PropertyCard({
   isFavorite,
   onToggleFavorite,
   headingLevel: Heading = 'h3',
+  pageViewId,
+  fromSearch = '',
 }: PropertyCardProps) {
   const titleId = useId();
-  const { id, title, address, price, bedrooms, bathrooms, squareFeet, imageUrl, imageAlt } =
+  const ref = useRef<HTMLElement>(null);
+  const { id, title, address, price, bedrooms, bathrooms, squareFeet, imageUrl, imageAlt, featured } =
     property;
+
+  const subject = pageViewId
+    ? { subjectType: 'property' as const, subjectId: id, placement: 'grid' as const, pageViewId }
+    : null;
+  useImpression(ref, subject);
 
   return (
     <article
+      ref={ref}
       aria-labelledby={titleId}
-      className="relative flex h-full flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md"
+      className={`relative flex h-full flex-col overflow-hidden rounded-lg border bg-white shadow-sm transition-shadow hover:shadow-md ${featured ? 'border-2 border-ink' : 'border-slate-200'}`}
     >
       {/* Content precedes the photo in the DOM so screen readers hear the
           title first; `order-first` on the image keeps the photo on top. */}
       <div className="flex flex-1 flex-col gap-2 break-words p-4">
         <Heading id={titleId} className="text-lg font-semibold leading-snug">
-          <a
-            href={`/properties/${id}`}
+          <Link
+            to={`/properties/${id}`}
+            state={{ fromSearch }}
+            onClick={() => subject && track({ kind: 'click', ...subject })}
             className="text-brand underline-offset-2 after:absolute after:inset-0 after:content-[''] hover:text-brand-hover hover:underline"
           >
             {title}
-          </a>
+          </Link>
         </Heading>
 
-        <p className="text-xl font-bold">{currency.format(price)}</p>
+        {featured && (
+          // Featured Property Spot is paid: say so visibly (FTC endorsement
+          // guidance) and to screen readers.
+          <p className="pointer-events-none absolute left-3 top-3 rounded-full bg-ink px-3 py-1 text-sm font-semibold text-white shadow">
+            Featured<span className="sr-only">, paid placement</span>
+          </p>
+        )}
+
+        <p className="text-xl font-bold">{formatPrice(price)}</p>
 
         <p className="text-muted">
           {address.street}, {address.city}, {address.state} {address.zipCode}
@@ -57,7 +76,7 @@ export function PropertyCard({
         <ul aria-label="Home details" className="mt-auto flex flex-wrap gap-x-4 gap-y-1 text-sm">
           <li>{bedrooms} {bedrooms === 1 ? 'bed' : 'beds'}</li>
           <li>{bathrooms} {bathrooms === 1 ? 'bath' : 'baths'}</li>
-          <li>{number.format(squareFeet)} sq ft</li>
+          <li>{formatNumber(squareFeet)} sq ft</li>
         </ul>
       </div>
 

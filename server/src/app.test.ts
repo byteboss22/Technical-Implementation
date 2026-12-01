@@ -8,6 +8,11 @@ import { TEST_DATABASE_URL, resetDb, testPool } from './test/db';
 const ADMIN = 'test-admin-token';
 const PV1 = '0b6f5f4e-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
 const PV2 = '1c7a6b5d-2e3f-4a5b-9c8d-1e2f3a4b5c6d';
+/** Tracking ignores bots, so tracking requests in these tests identify as a browser. */
+const BROWSER = {
+  'User-Agent':
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+};
 
 describe.skipIf(!TEST_DATABASE_URL)('API (integration, real Postgres)', () => {
   let pool: Pool;
@@ -115,20 +120,31 @@ describe.skipIf(!TEST_DATABASE_URL)('API (integration, real Postgres)', () => {
       (await pool.query("SELECT COUNT(*)::int AS n FROM events WHERE kind = 'click'")).rows[0].n;
 
     it('records the click and redirects to the stored UTM-tagged URL', async () => {
-      const res = await request(app).get(`/api/go/sponsor/spon-01?pv=${PV1}`).expect(302);
+      const res = await request(app).get(`/api/go/sponsor/spon-01?pv=${PV1}`).set(BROWSER).expect(302);
       expect(res.headers.location).toContain('utm_source=neighborhood-homes');
       expect(await clicks()).toBe(1);
     });
 
     it('redirects previews and missing page-view ids without counting', async () => {
-      await request(app).get(`/api/go/sponsor/spon-03?pv=${PV1}`).expect(302);
-      await request(app).get('/api/go/sponsor/spon-01').expect(302);
-      await request(app).get('/api/go/sponsor/spon-01?pv=not-a-uuid').expect(302);
+      await request(app).get(`/api/go/sponsor/spon-03?pv=${PV1}`).set(BROWSER).expect(302);
+      await request(app).get('/api/go/sponsor/spon-01').set(BROWSER).expect(302);
+      await request(app).get('/api/go/sponsor/spon-01?pv=not-a-uuid').set(BROWSER).expect(302);
+      expect(await clicks()).toBe(0);
+    });
+
+    it.each([
+      ['Lighthouse', 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome-Lighthouse'],
+      ['headless Chrome', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/156.0.0.0'],
+      ['Googlebot', 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'],
+      ['curl', 'curl/8.7.1'],
+      ['no user agent', ''],
+    ])('does not count clicks from %s', async (_name, ua) => {
+      await request(app).get(`/api/go/sponsor/spon-01?pv=${PV1}`).set('User-Agent', ua).expect(302);
       expect(await clicks()).toBe(0);
     });
 
     it('404s unknown sponsors instead of redirecting anywhere', async () => {
-      await request(app).get('/api/go/sponsor/spon-nope').expect(404);
+      await request(app).get('/api/go/sponsor/spon-nope').set(BROWSER).expect(404);
     });
   });
 
@@ -142,9 +158,19 @@ describe.skipIf(!TEST_DATABASE_URL)('API (integration, real Postgres)', () => {
       ...over,
     });
 
-    it('stores impressions for live subjects only', async () => {
+    it('acknowledges but does not store impressions from bots and audit browsers', async () => {
       const res = await request(app)
         .post('/api/events')
+        .set('User-Agent', 'Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/156.0.0.0 Chrome-Lighthouse')
+        .send({ events: [ev()] })
+        .expect(202);
+      expect(res.body).toEqual({ accepted: 0 });
+      expect((await pool.query('SELECT COUNT(*)::int AS n FROM events')).rows[0].n).toBe(0);
+    });
+
+    it('stores impressions for live subjects only', async () => {
+      const res = await request(app)
+        .post('/api/events').set(BROWSER)
         .send({
           events: [
             ev(),
@@ -159,17 +185,17 @@ describe.skipIf(!TEST_DATABASE_URL)('API (integration, real Postgres)', () => {
 
     it('accepts property clicks but not sponsor clicks (those go through the redirect)', async () => {
       await request(app)
-        .post('/api/events')
+        .post('/api/events').set(BROWSER)
         .send({ events: [ev({ kind: 'click', subjectType: 'property', subjectId: 'prop-104', placement: 'grid' })] })
         .expect(202);
-      await request(app).post('/api/events').send({ events: [ev({ kind: 'click' })] }).expect(400);
+      await request(app).post('/api/events').set(BROWSER).send({ events: [ev({ kind: 'click' })] }).expect(400);
     });
 
     it('validates shape, ids and batch size', async () => {
-      await request(app).post('/api/events').send({}).expect(400);
-      await request(app).post('/api/events').send({ events: [ev({ pageViewId: 'x' })] }).expect(400);
-      await request(app).post('/api/events').send({ events: [ev({ subjectId: '../etc' })] }).expect(400);
-      await request(app).post('/api/events').send({ events: Array(26).fill(ev()) }).expect(400);
+      await request(app).post('/api/events').set(BROWSER).send({}).expect(400);
+      await request(app).post('/api/events').set(BROWSER).send({ events: [ev({ pageViewId: 'x' })] }).expect(400);
+      await request(app).post('/api/events').set(BROWSER).send({ events: [ev({ subjectId: '../etc' })] }).expect(400);
+      await request(app).post('/api/events').set(BROWSER).send({ events: Array(26).fill(ev()) }).expect(400);
     });
   });
 
@@ -277,14 +303,14 @@ describe.skipIf(!TEST_DATABASE_URL)('API (integration, real Postgres)', () => {
       const month = await currentMonth();
       // 4 impressions, 2 unique clicks (PV1 clicked twice) on the $500/month header sponsor
       await request(app)
-        .post('/api/events')
+        .post('/api/events').set(BROWSER)
         .send({
           events: [PV1, PV2, PV1, PV2].map((pageViewId) => ({
             kind: 'impression', subjectType: 'sponsor', subjectId: 'spon-01', placement: 'header', pageViewId,
           })),
         })
         .expect(202);
-      for (const pv of [PV1, PV1, PV2]) await request(app).get(`/api/go/sponsor/spon-01?pv=${pv}`).expect(302);
+      for (const pv of [PV1, PV1, PV2]) await request(app).get(`/api/go/sponsor/spon-01?pv=${pv}`).set(BROWSER).expect(302);
       await request(app)
         .post('/api/leads')
         .send({ propertyId: 'prop-104', kind: 'message', name: 'B', email: 'b@example.com', message: 'Hi' })
@@ -306,13 +332,13 @@ describe.skipIf(!TEST_DATABASE_URL)('API (integration, real Postgres)', () => {
   describe('errors', () => {
     it('returns 400 for malformed JSON and 413 for oversized bodies', async () => {
       await request(app).post('/api/leads').set('Content-Type', 'application/json').send('{bad').expect(400);
-      await request(app).post('/api/events').send({ events: [], pad: 'x'.repeat(20_000) }).expect(413);
+      await request(app).post('/api/events').set(BROWSER).send({ events: [], pad: 'x'.repeat(20_000) }).expect(413);
     });
 
     it('does not leak database errors', async () => {
       await pool.query('DROP TABLE events');
       const res = await request(app)
-        .post('/api/events')
+        .post('/api/events').set(BROWSER)
         .send({ events: [{ kind: 'impression', subjectType: 'sponsor', subjectId: 'spon-01', placement: 'header', pageViewId: PV1 }] })
         .expect(500);
       expect(res.body).toEqual({ error: 'Internal server error' });
