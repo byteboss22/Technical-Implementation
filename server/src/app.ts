@@ -25,6 +25,7 @@ import { parsePropertyQuery } from './validation';
 
 export interface AppOptions {
   pool: Pool;
+  enqueueSync?: () => Promise<string | undefined>;
   /** Token for /api/admin (Bearer or x-admin-api-key). When unset, admin routes return 404. */
   adminToken?: string;
   /**
@@ -89,6 +90,7 @@ export const isBot = (req: Request) => {
 
 export function createApp({
   pool,
+  enqueueSync,
   adminToken,
   allowedOrigins = [],
   limits: limitOverrides = {},
@@ -588,6 +590,23 @@ export function createApp({
         return;
       }
       res.json(await buildMonthlyReport(pool, parsed.value));
+    })
+  );
+
+  admin.post(
+    '/trigger-sync',
+    limiter(60 * MINUTE, 5, 'Rate limit exceeded for this action. Try again in 1 hour.'),
+    route(async (_req, res) => {
+      if (!enqueueSync) {
+        res.status(503).json({ error: 'Sync service is not configured' });
+        return;
+      }
+      try {
+        const jobId = await enqueueSync();
+        res.status(202).json({ message: 'Sync queued', jobId });
+      } catch {
+        res.status(503).json({ error: 'Sync queue is temporarily unavailable' });
+      }
     })
   );
 

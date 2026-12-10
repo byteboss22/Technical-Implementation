@@ -16,8 +16,10 @@ const buttonClass =
 function Panel({
   children,
   focusFallbackRef,
+  alert = false,
 }: {
   children: ReactNode;
+  alert?: boolean;
   focusFallbackRef?: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -30,7 +32,7 @@ function Panel({
   }, [focusFallbackRef]);
 
   return (
-    <div ref={ref} className={panelClass}>
+    <div ref={ref} className={alert ? "rounded-lg border border-red-300 bg-red-50 p-6 text-red-900" : panelClass}>
       {children}
     </div>
   );
@@ -72,8 +74,8 @@ const ERROR_COPY: Record<LoadErrorKind, { title: string; body: string }> = {
     body: 'Check your connection, then try again.',
   },
   server: {
-    title: 'Something went wrong on our end',
-    body: 'Please try again in a moment.',
+    title: 'Service Temporarily Unavailable',
+    body: 'Unable to load property listings right now. Our database may be temporarily offline.',
   },
   'not-found': {
     title: "We couldn't find that",
@@ -92,9 +94,11 @@ export interface ErrorStateProps {
 export function ErrorState({ kind, onRetry, retrying, focusFallbackRef }: ErrorStateProps) {
   const { title, body } = ERROR_COPY[kind];
   return (
-    <Panel focusFallbackRef={focusFallbackRef}>
-      <h3 className="text-lg font-semibold">{title}</h3>
-      <p className="mt-1 text-muted">{body}</p>
+    <Panel focusFallbackRef={focusFallbackRef} alert>
+      <div role="alert" aria-live="assertive">
+        <h3 className="text-lg font-semibold">{title}</h3>
+        <p className="mt-1">{body}</p>
+      </div>
       <button
         type="button"
         aria-disabled={retrying || undefined}
@@ -103,7 +107,7 @@ export function ErrorState({ kind, onRetry, retrying, focusFallbackRef }: ErrorS
         }}
         className={buttonClass}
       >
-        {retrying ? 'Retrying…' : 'Try again'}
+        {retrying ? 'Retrying…' : 'Retry Connection'}
       </button>
     </Panel>
   );

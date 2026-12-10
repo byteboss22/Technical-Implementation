@@ -16,3 +16,6 @@ reports/
 # Real environment files (only the example is committed)
 .env.*
 !.env.example
+
+# Python drill helper bytecode
+__pycache__/

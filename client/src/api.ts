@@ -18,27 +18,35 @@ export class LoadError extends Error {
   }
 }
 
+export const REQUEST_TIMEOUT_MS = 10_000;
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  let res: Response;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (init.signal?.aborted) abort();
+  else init.signal?.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(abort, REQUEST_TIMEOUT_MS);
   try {
-    res = await fetch(`${API_BASE}${path}`, init);
-  } catch (err) {
-    if (init.signal?.aborted) throw err;
-    // fetch only rejects on network failure; tell "offline" apart from "server unreachable"
-    throw new LoadError(navigator.onLine ? 'network' : 'offline', 'Request failed');
-  }
-  if (res.status === 404) throw new LoadError('not-found', 'Not found');
-  if (!res.ok) {
-    let message = `Server responded with ${res.status}`;
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body?.error) message = body.error;
-    } catch {
-      // non-JSON error body
+    const res = await fetch(`${API_BASE}${path}`, { ...init, signal: controller.signal });
+    if (res.status === 404) throw new LoadError('not-found', 'Not found');
+    if (!res.ok) {
+      let message = `Server responded with ${res.status}`;
+      try {
+        const body = await res.json() as { error?: string };
+        if (body?.error) message = body.error;
+      } catch {
+        // Non-JSON error responses still produce an accessible error state.
+      }
+      throw new LoadError('server', message);
     }
-    throw new LoadError('server', message);
+    return await res.json() as T;
+  } catch (err) {
+    if (init.signal?.aborted || err instanceof LoadError) throw err;
+    throw new LoadError(navigator.onLine ? 'network' : 'offline', 'Request failed or timed out');
+  } finally {
+    clearTimeout(timeout);
+    init.signal?.removeEventListener('abort', abort);
   }
-  return res.json() as Promise<T>;
 }
 
 export function fetchProperties(queryString: string, signal?: AbortSignal) {

@@ -263,3 +263,106 @@ during this verification. The API also uses a different validation error message
 and NGINX sends `DENY` instead of `SAMEORIGIN`. There is no ingestion/sync route or
 Redis service; the assignment makes locking down that route conditional on its
 existence. Existing admin routes use the authentication and limits described above.
+
+
+## Chaos & Resilience Drill Log
+
+**Date:** December 9, 2026 (America/Los_Angeles).
+**Environment:** local production Docker stack, project `real-estate-prod-secure`,
+site at `http://localhost:8080`, PostgreSQL 16, private Redis 7, BullMQ worker,
+and an optional local RESO HTTP fixture. No real MLS credentials or services
+were used. The worker performs a **read-only feed check**, not a production MLS
+import. It has no database handle or listing-write operations.
+
+### Safety nets
+
+- Failed listing requests display a red **Service Temporarily Unavailable**
+  panel with `role="alert"`, assertive announcement and **Retry Connection**.
+  The header and filters remain mounted. Keyboard retry preserves focus while
+  loading, and recovery moves focus to Listings if the retry control held focus.
+- Client requests time out after 10 seconds. Database connections time out after
+  3 seconds and queries after 5 seconds. An idle-pool error listener prevents a
+  database disconnect from causing an unhandled process error.
+- A failed card image becomes an inline **Property Photo Unavailable** SVG.
+  Original alt text stays intact; fixed 800×450 dimensions and `aspect-video`
+  preserve 16:9 space. A repaired source can load on the next render.
+- BullMQ uses `attempts: 3`, exponential backoff starting at 2000 ms,
+  `removeOnComplete: 50`, and `removeOnFail: false`. The queue lives in persistent
+  Redis storage. Manual sync triggers require admin authentication and allow
+  5 requests per hour per IP.
+
+### Automated checks and live container drills
+
+| Check | Result | Evidence |
+|---|---|---|
+| Production Lighthouse and axe-core | PASS | Mobile and desktop: 100 performance, accessibility, best practices and SEO; 0 axe violations on all 7 audited pages. Reports: `reports/summary.md` and `reports/chaos-accessibility-audit.log` |
+| Client lint, typecheck, build and tests | PASS; 94 tests | Includes image failure/repair, timeout/retry, accessible outage alert and Enter-key recovery |
+| Server lint, typecheck, build and tests | PASS; 79 tests | Full suite used a newly created disposable test database, removed afterward; production data was not used for tests |
+| Stop PostgreSQL during a listing request | PASS at API level | HTTP 500 with generic JSON error; API start timestamp unchanged |
+| Start PostgreSQL and retry listings | PASS at API level | HTTP 200 without restarting API |
+| Inject invalid image URL into `prop-101` | PASS at data/API level | Broken URL returned by API; exact original URL restored afterward. User subsequently reported PASS for the visual fallback in the interactive drill |
+| Local upstream HTTP 500 | PASS | Job 1: 3 attempts; starts at 01:05:08.859Z, 01:05:10.950Z and 01:05:14.967Z on December 10 UTC (December 9 local) |
+| Retry timing | PASS | Approximately 2.091 seconds then 4.017 seconds between attempt starts |
+| Failed job retained | PASS | Redis reports job 1 as `failed`, `attemptsMade: 3`, reason `RESO upstream returned HTTP 500` |
+| Existing listings preserved | PASS | Before/after: 9 rows; full-row checksum `25ad84ec491a017a64423bcee9a466ff` unchanged |
+| Restore healthy local feed | PASS | Job 2 completed on its first attempt and received 1 fixture record; no listing writes |
+
+Terminal transcript: `reports/chaos-drill-log.txt` (local, ignored by Git).
+The helper restores the database, photo and healthy fixture in cleanup if a drill
+fails or is interrupted normally. Avoid force-killing the Terminal during a drill.
+
+**BullMQ clarification:** `attempts: 3` means three total attempts (the first try
+and two retries). Therefore this configuration waits approximately 2 seconds,
+then 4 seconds. An additional 8-second wait would require four total attempts.
+Reference: [BullMQ retry documentation](https://docs.bullmq.io/guide/retrying-failing-jobs).
+
+### Manual browser verification and screenshots
+
+Run `python3 scripts/run-chaos-drills.py --interactive` with the site open at
+`http://localhost:8080`. The helper pauses for each observation and records your
+reported result in the local transcript. Capture:
+
+1. Database outage: red alert, Retry Connection button, header and filters;
+   check DevTools Console for unhandled exceptions.
+2. Recovery: after the database starts, Tab to Retry Connection and press Enter
+   **without refreshing**. Capture the returned listings.
+3. Broken photo: reload while paused after injection; capture the gray placeholder
+   alongside neighboring cards. Inspect its original alt text in accessibility tools.
+4. Worker transcript: capture the HTTP 500 attempts, retry spacing, retained failed
+   job and unchanged listing checksum in Terminal.
+
+**Manual result: PASS — user reported.** The interactive run beginning at
+17:08:57 PST recorded PASS for the initial listings, database-outage alert and
+console check, keyboard-only recovery without refreshing, and broken-image
+fallback with preserved layout and alt text. The user also reported adding the
+screenshots to the submission; the screenshot files were not independently
+reviewed here.
+
+That run retained failed job 3 after three attempts (01:11:01.662Z,
+01:11:03.760Z and 01:11:07.764Z: approximately 2.098 and 4.004 seconds apart).
+The listing checksum was unchanged, and healthy-feed job 4 completed. These are
+the job IDs in the latest local transcript; jobs 1 and 2 above refer to the
+initial automated run.
+
+### Blindfolded keyboard and VoiceOver defense
+
+Turn on VoiceOver with Command+F5 (some keyboards also require Fn). Use Tab and
+Shift+Tab for controls and Control+Option+Right Arrow to read content. Reduce or
+cover the display as the assignment requests. Record actual announcements and
+PASS/FAIL below; automated DOM and axe tests do not replace this exercise.
+
+**Manual result: 5/5 PASS — verified by the user with VoiceOver and confirmed in
+this conversation on December 9, 2026.** The expected behavior column describes
+the controls under test; it is not a verbatim transcript of VoiceOver speech.
+
+| Task | Expected behavior in this project | Manual result |
+|---|---|---|
+| 1. Landmark navigation | `Neighborhood Homes`, heading level 1; `Filter properties`, search; `Sponsored Pacific Coast Mortgage`, complementary | **PASS — user verified** |
+| 2. Filter form | `Minimum price`, labeled text input; `Property type`, labeled select; `Reset filters`, button. Filters apply automatically | **PASS — user verified** |
+| 3. Sponsor identification | Sponsored disclosure; Pacific Coast Mortgage; CTA `Check Eligibility` includes the business name and opens-in-new-tab warning | **PASS — user verified** |
+| 4. Property facts | Title at heading level 3, formatted price, complete street address and Home details list: 3 beds, 2 baths, 2,100 sq ft | **PASS — user verified** |
+| 5. Save favorite | `Favorite Mid-Century Modern Villa, 1428 Elm Avenue`, toggle button; Space changes `aria-pressed` from false to true | **PASS — user verified** |
+
+The site and landmark names, labeled price text field, automatic filters, and
+favorite-button wording differ from the assignment's examples. Test the same
+navigation, disclosure and toggle behavior was verified using these actual names.

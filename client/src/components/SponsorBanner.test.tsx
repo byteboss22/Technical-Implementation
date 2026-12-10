@@ -31,8 +31,10 @@ describe('SponsorBanner', () => {
     render(<SponsorBanner sponsor={sponsor} />);
     const cta = screen.getByRole('link');
     // WCAG 2.5.3 Label in Name: accessible name begins with the visible label
-    expect(cta).toHaveAccessibleName('Check Eligibility with Pacific Coast Mortgage');
+    expect(cta).toHaveAccessibleName('Check Eligibility with Pacific Coast Mortgage (opens in a new tab)');
     expect(cta).toHaveAttribute('href', sponsor.targetUrl);
+    expect(cta).toHaveAttribute('target', '_blank');
+    expect(cta).toHaveAttribute('rel', expect.stringContaining('noopener'));
     expect(cta).toHaveAttribute('rel', expect.stringContaining('sponsored'));
   });
 

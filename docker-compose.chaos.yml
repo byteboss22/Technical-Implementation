@@ -1,0 +1,12 @@
+# Optional local-only upstream. Combine with docker-compose.prod.yml.
+services:
+  reso-fixture:
+    image: node:24-alpine
+    user: node
+    command: ["node", "/fixture/reso-fixture.mjs"]
+    volumes:
+      - ./chaos/reso-fixture.mjs:/fixture/reso-fixture.mjs:ro
+    networks: [prod-net]
+  api:
+    environment:
+      RESO_API_BASE_URL: ${CHAOS_RESO_URL:-http://reso-fixture:8081/Property}

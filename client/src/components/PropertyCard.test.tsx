@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PropertyCard } from './PropertyCard';
@@ -51,6 +51,21 @@ describe('PropertyCard', () => {
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAccessibleName(property.title);
     expect(links[0]).toHaveAttribute('href', '/properties/prop-101');
+  });
+
+  it('replaces a dead photo, preserves its alt and 16:9 space, and accepts a repaired URL', () => {
+    const { rerender, onToggleFavorite } = renderCard();
+    const image = screen.getByRole('img', { name: property.imageAlt });
+    fireEvent.error(image);
+    expect(image.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/);
+    expect(decodeURIComponent(image.getAttribute('src')!)).toContain('Property Photo Unavailable');
+    expect(image).toHaveAttribute('alt', property.imageAlt);
+    expect(image).toHaveClass('aspect-video');
+    const fallback = image.getAttribute('src');
+    fireEvent.error(image);
+    expect(image).toHaveAttribute('src', fallback!);
+    rerender(<PropertyCard property={{ ...property, imageUrl: '/repaired.jpg' }} isFavorite={false} onToggleFavorite={onToggleFavorite} />);
+    expect(image).toHaveAttribute('src', '/repaired.jpg');
   });
 
   it('shows image alt text, formatted price, address and details', () => {
