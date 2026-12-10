@@ -198,17 +198,23 @@ describe('App: empty and error states', () => {
     expect(screen.getByRole('heading', { name: 'Listings' })).toHaveFocus();
   });
 
-  it('recovers from a server error via Try again, keeping focus managed', async () => {
+  it('recovers from a server error via Retry Connection, keeping focus managed', async () => {
     const user = userEvent.setup();
     const { queue } = installApi();
     queue.push({ status: 500, body: { error: 'Internal server error' } });
-    renderWithRouter(<App />);
+    const { container } = renderWithRouter(<App />);
 
     await waitFor(() => expect(status()).toHaveTextContent("Properties couldn't be loaded."));
-    expect(screen.getByRole('heading', { name: 'Something went wrong on our end' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Service Temporarily Unavailable' })).toBeVisible();
 
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Service Temporarily Unavailable');
+    await expectNoAxeViolations(container);
+    expect(screen.getByRole('banner')).toBeVisible();
+    expect(screen.getByRole('search')).toBeVisible();
+    screen.getByRole('button', { name: 'Retry Connection' }).focus();
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(status()).toHaveTextContent('Showing all 3'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Listings' })).toHaveFocus();
   });
 
@@ -218,9 +224,9 @@ describe('App: empty and error states', () => {
     queue.push({ status: 500 }, { status: 500 }); // initial load and the manual retry both fail
     renderWithRouter(<App />);
 
-    await screen.findByRole('heading', { name: 'Something went wrong on our end' });
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible());
+    await screen.findByRole('heading', { name: 'Service Temporarily Unavailable' });
+    await user.click(screen.getByRole('button', { name: 'Retry Connection' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry Connection' })).toBeVisible());
 
     // User moves on to the form; then the connection comes back.
     await user.click(minPrice());
@@ -231,7 +237,7 @@ describe('App: empty and error states', () => {
     expect(minPrice()).toHaveFocus();
   });
 
-  it('moves focus to Listings when an automatic reconnect removes the focused Try again button (ChatGPT review #2)', async () => {
+  it('moves focus to Listings when an automatic reconnect removes the focused Retry Connection button (ChatGPT review #2)', async () => {
     const user = userEvent.setup();
     const onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
     const { queue } = installApi();
@@ -243,8 +249,8 @@ describe('App: empty and error states', () => {
     await user.tab(); // price -> type
     await user.tab(); // type -> reset
     await user.tab(); // reset -> sponsor CTA (banner sits between filters and listings)
-    await user.tab(); // sponsor CTA -> Try again
-    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    await user.tab(); // sponsor CTA -> Retry Connection
+    expect(screen.getByRole('button', { name: 'Retry Connection' })).toHaveFocus();
 
     onLine.mockReturnValue(true);
     act(() => {

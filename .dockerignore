@@ -4,5 +4,9 @@
 **/.DS_Store
 .git
 .env
+.env.*
+!.env.example
+reports
+**/__pycache__
 pgdata
 test-results

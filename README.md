@@ -101,3 +101,23 @@ audit/                 Lighthouse + axe-core runner image
 EVIDENCE.md            Week 4 audit, review and sign-off record
 marketing/             Marketing Implementation: offers, CRM, outreach, pitch, retention
 ```
+
+## Chaos and resilience assignment
+
+The production stack now includes private Redis for BullMQ. The optional local
+RESO fixture has healthy `/Property` and intentional HTTP `/500` endpoints.
+The worker validates the response without modifying listings; it is a course
+failure-drill harness, not a real MLS importer.
+
+```bash
+# Use the existing local production project to preserve its database volume.
+docker compose --env-file .env.production -p real-estate-prod-secure -f docker-compose.prod.yml -f docker-compose.chaos.yml up -d --build --wait
+python3 scripts/run-chaos-drills.py --interactive
+```
+
+The helper detects the running API's Compose project, pauses for browser
+screenshots, and restores PostgreSQL, the original photo, and the healthy fixture
+after each drill. It saves text evidence under `reports/`. Keep the Terminal
+session open until cleanup finishes. Run the manual VoiceOver checklist in
+[EVIDENCE.md](EVIDENCE.md#chaos--resilience-drill-log) afterward. Automated tests
+cannot certify what VoiceOver announces.

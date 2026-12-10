@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Property } from '@shared/types';
 import { track, useImpression } from '../lib/tracking';
@@ -29,6 +29,8 @@ export function PropertyCard({
   pageViewId,
   fromSearch = '',
 }: PropertyCardProps) {
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const fallback = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450"><rect fill="#e2e8f0" width="800" height="450"/><text fill="#475569" font-family="sans-serif" font-size="24" x="50%" y="50%" text-anchor="middle" dominant-baseline="middle">Property Photo Unavailable</text></svg>')}`;
   const titleId = useId();
   const ref = useRef<HTMLElement>(null);
   const { id, title, address, price, bedrooms, bathrooms, squareFeet, imageUrl, imageAlt, featured } =
@@ -81,12 +83,13 @@ export function PropertyCard({
       </div>
 
       <img
-        src={imageUrl}
+        src={failedImage === imageUrl ? fallback : imageUrl}
+        onError={() => setFailedImage(imageUrl)}
         alt={imageAlt}
         width={800}
-        height={600}
+        height={450}
         loading="lazy"
-        className="order-first aspect-[4/3] w-full object-cover"
+        className="order-first aspect-video w-full object-cover"
       />
 
       <button

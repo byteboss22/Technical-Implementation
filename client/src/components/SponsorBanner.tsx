@@ -64,11 +64,12 @@ export function SponsorBanner({ sponsor, pageViewId, layout = 'wide' }: SponsorB
 
       <a
         href={pageViewId ? sponsorClickUrl(sponsor, pageViewId) : sponsor.targetUrl}
-        rel="sponsored noopener"
+        target="_blank"
+        rel="sponsored noopener noreferrer"
         className="inline-flex min-h-target items-center justify-center rounded-md bg-brand px-4 font-semibold text-white hover:bg-brand-hover"
       >
         {ctaText}
-        <span className="sr-only"> with {businessName}</span>
+        <span className="sr-only"> with {businessName} (opens in a new tab)</span>
       </a>
     </aside>
   );
