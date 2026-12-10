@@ -28,12 +28,15 @@ After changing a `package.json`, rebuild with fresh container modules:
 
 ## Production stack
 
-nginx serves the built client and proxies `/api` to the compiled API on the same origin.
+Unprivileged nginx (user `nginx`, port 8080) serves the built client and proxies `/api` to the compiled API (user `node`) on the same origin. Only port 8080 is published; the database and API stay on the private Docker network.
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build --wait   # http://localhost:8080
-docker compose -f docker-compose.prod.yml down                    # add -v to wipe data
+scripts/generate-prod-env.sh https://your-domain.example    # once: random secrets → .env.production (never committed)
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build --wait   # http://localhost:8080
+docker compose --env-file .env.production -f docker-compose.prod.yml down                    # add -v to wipe data
 ```
+
+Without `--env-file`, compose uses `.env`, the public development defaults (fine for CI and local checks, never for a real deployment). In production the API refuses placeholder admin tokens and warns about the example database password. Security headers, CORS, rate limits and verification results are in [EVIDENCE.md §6](EVIDENCE.md#6-security--production-hardening-audit).
 
 ## Checks
 
