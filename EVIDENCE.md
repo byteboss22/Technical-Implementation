@@ -181,7 +181,7 @@ Full terminal output: `reports/security-verification.txt` (generated locally, no
 |---|---|---|
 | Is `.env` tracked? | `git ls-files .env` | No output: **not tracked**; ignored by `.gitignore` |
 | Was `.env` ever committed, on any branch? | `git log --all -- .env` | **Never** |
-| Where does the example password appear in history? | `git rev-list --all \| xargs -I{} git grep -l postgres_secure_pass {}` | Only `.env.example`, `README.md` (local test command) and `server/src/test/db.ts`: **public development defaults, not leaked credentials** |
+| Where does the example password appear in history? | `git log --all -S 'postgres_secure_pass' --format='%h %s' --name-only` | `.env.example`, `README.md`, `server/src/test/db.ts`, `server/src/index.ts` and `EVIDENCE.md`: development defaults, test instructions, a weak-password detector and audit documentation. **The assignment's search returns output.** |
 | Admin token in history | `git log --all -p \| grep '^+.*ADMIN_TOKEN='` | Only the placeholder `change-me-to-a-long-random-string` |
 
 **Decision:** no history rewrite or force-push. Nothing secret was ever committed; rewriting history would only break existing clones and PR links. Instead:
@@ -229,3 +229,37 @@ Full terminal output: `reports/security-verification.txt` (generated locally, no
 | `{"error":"Invalid minPrice parameter."}` | More specific messages (`minPrice must be a whole number of 0 or more`) | Same 400 status; clearer for API consumers |
 | `init.sql`, `node:20-alpine`, `version: '3.8'` | Numbered migrations, Node 24, no `version` key | Kept from earlier weeks: migrations upgrade existing volumes, Node 20 is end-of-life, and `version` is obsolete in Compose v2 |
 | Redis in the production compose | Added in the Chaos stage with the MLS sync worker | Nothing uses Redis yet |
+
+### Verification refresh — December 9, 2026 (America/Los_Angeles)
+
+Rechecked the existing running production stack. This refresh did not rebuild or
+restart containers. Terminal output is saved locally in
+`reports/security-verification-2026-12-09.txt` (ignored by Git; no credentials printed).
+
+| Check | Observed result |
+|---|---|
+| Container users | API: `node`; client: `nginx` |
+| Direct API headers, foreign Origin | HTTP 200; `nosniff` and `SAMEORIGIN`; no `X-Powered-By` or `Access-Control-Allow-Origin` |
+| NGINX proxy headers, foreign Origin | HTTP 200; `nosniff` and `DENY`; no `X-Powered-By` or `Access-Control-Allow-Origin` |
+| `minPrice=-500` through port 8080 | HTTP 400; `{"error":"minPrice must be a whole number of 0 or more"}` |
+| 105 listing requests through port 8080 | 98 returned 200 and 7 returned 429; all final five returned 429. Two earlier verification requests had used the same IP's allowance. |
+| Production environment | `NODE_ENV=production`, 32-hex-character database password, admin token configured, frontend origin configured; values withheld |
+| Published database/API ports | None |
+| `.env` tracking/history | Neither check returned output |
+| Example-password history search | Returns output in the five files listed above; do not describe the assignment's Step 1 as clean |
+
+**Submission items still needed:** capture the terminal output in screenshots, as
+requested in Part 5. Use `http://localhost:8080/api/properties` for host-side checks;
+the API's port 5000 is private. If repeating the rate-limit test immediately, wait
+for the 15-minute window to expire before capturing the validation check.
+
+**Rubric differences to disclose:** Part 1 explicitly directs history cleanup
+when either search returns output. This repository instead documents public
+development defaults and uses separate production credentials; that is a
+deviation from the literal instructions, not proof that both searches are empty.
+The supplied history rewrite only removes `.env`, so it would not remove the
+example string from these five other files. No history was rewritten or pushed
+during this verification. The API also uses a different validation error message
+and NGINX sends `DENY` instead of `SAMEORIGIN`. There is no ingestion/sync route or
+Redis service; the assignment makes locking down that route conditional on its
+existence. Existing admin routes use the authentication and limits described above.
