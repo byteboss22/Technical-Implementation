@@ -121,3 +121,25 @@ after each drill. It saves text evidence under `reports/`. Keep the Terminal
 session open until cleanup finishes. Run the manual VoiceOver checklist in
 [EVIDENCE.md](EVIDENCE.md#chaos--resilience-drill-log) afterward. Automated tests
 cannot certify what VoiceOver announces.
+
+## Browser accessibility gate and operations
+
+With the production stack running at `http://localhost:8080`:
+
+```bash
+cd client
+npm ci
+npx playwright install chromium
+npm run test:a11y
+```
+
+The two Chromium tests scan WCAG 2.1 AA at one-, two- and three-column widths and
+exercise actual keyboard filtering, sponsor navigation and the favorite toggle.
+Set `PLAYWRIGHT_BASE_URL` to test a staging origin. The HTML report and screenshots
+are in `reports/playwright/` (ignored by Git). `npm test` remains the separate
+Vitest unit suite; `npm run typecheck:e2e` checks browser-test TypeScript.
+
+The required CI check is `build-and-audit`, alongside the server and client
+checks. See [RUNBOOK.md](RUNBOOK.md) for cloud VM setup, private health checks,
+backup/restore and rollback. Public staging has not yet been provisioned; the
+capstone sign-off in [EVIDENCE.md](EVIDENCE.md) records that outstanding item.

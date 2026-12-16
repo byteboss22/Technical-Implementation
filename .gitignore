@@ -19,3 +19,11 @@ reports/
 
 # Python drill helper bytecode
 __pycache__/
+
+# Local operational backups and browser runner output
+backups/
+client/test-results/
+client/playwright-report/
+
+# Local release recovery state
+.deploy-state/

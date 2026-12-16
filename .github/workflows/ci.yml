@@ -63,23 +63,46 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run typecheck:e2e
       - run: npm test
       - run: npm run build
 
-  audit:
-    name: Production build · Lighthouse + axe-core
+  build-and-audit:
+    name: build-and-audit
     needs: [server, client]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - name: Create .env from example
-        run: cp .env.example .env
+      - name: Require successful application checks
+        env:
+          SERVER_RESULT: ${{ needs.server.result }}
+          CLIENT_RESULT: ${{ needs.client.result }}
+        run: |
+          test "$SERVER_RESULT" = success
+          test "$CLIENT_RESULT" = success
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Create isolated CI credentials
+        run: bash scripts/generate-prod-env.sh http://localhost:8080 .env
+      - name: Install browser test dependencies
+        working-directory: client
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
       - name: Build and start production stack
         run: docker compose -f docker-compose.prod.yml up -d --build --wait
       - name: Smoke test
         run: |
           curl -fsS http://localhost:8080/ > /dev/null
           curl -fsS http://localhost:8080/api/properties | grep -q 'Mid-Century Modern Villa'
+      - name: Playwright accessibility and keyboard gate
+        working-directory: client
+        run: npm run test:a11y
       - name: Run Lighthouse and axe-core
         run: docker compose -f docker-compose.prod.yml run --rm --build audit
       - name: Publish summary
@@ -92,6 +115,13 @@ jobs:
         with:
           name: audit-reports
           path: reports/
+          if-no-files-found: warn
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: reports/playwright/
           if-no-files-found: warn
       - name: Container logs on failure
         if: failure()
