@@ -113,9 +113,7 @@ export function ListingsPage({ debounceMs = DEBOUNCE_MS }: { debounceMs?: number
               focusFallbackRef={headingRef}
             />
           ) : (
-            <ul
-              className={`mt-4 grid gap-6 transition-opacity sm:grid-cols-2 xl:grid-cols-3 ${loading ? 'opacity-60' : ''}`}
-            >
+            <ul className="mt-4 grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
               {data?.map((p) => (
                 <li key={p.id}>
                   <PropertyCard

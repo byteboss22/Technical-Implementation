@@ -10,3 +10,9 @@ reports
 **/__pycache__
 pgdata
 test-results
+
+backups
+**/test-results
+**/playwright-report
+
+.deploy-state

@@ -366,3 +366,53 @@ the controls under test; it is not a verbatim transcript of VoiceOver speech.
 The site and landmark names, labeled price text field, automatic filters, and
 favorite-button wording differ from the assignment's examples. Test the same
 navigation, disclosure and toggle behavior was verified using these actual names.
+
+
+## Live Go-To-Market Simulation — CI & Operations Sign-Off
+
+**Date:** December 15, 2026. Both supplied assignment notes describe the same
+Playwright/CI/runbook deliverable. This section builds on the previous security
+and chaos-drill results rather than repeating those manual exercises.
+
+| Artifact / check | Evidence | Status |
+|---|---|---|
+| Playwright + axe-core | `client/tests/a11y.spec.ts`; Chromium; `npm run test:a11y` | **PASS locally: 2 tests** |
+| Responsive WCAG 2.1 AA scans | Axe scans and actual grid-column assertions at 390, 768 and 1440 pixels; screenshots in the Playwright report | **PASS: 0 violations at all three widths** |
+| Keyboard navigation | Skip link → price field → property type → reset → sponsor CTA → property link → favorite; keyboard filtering and pressed-state toggle | **PASS** |
+| Browser runtime | Browser `pageerror` collection in the responsive test | **PASS: no unhandled JavaScript errors**; separate public-site Console check remains pending |
+| Lint, typecheck, unit tests and build | Client checks, including separate E2E typecheck | **PASS: 94 unit tests** |
+| CI quality gate | `.github/workflows/ci.yml`, `build-and-audit`; starts the full production stack and runs Playwright, Lighthouse and seven-page axe audits | Implemented; latest PR checks are authoritative; capture the green PR check for submission |
+| Main branch protection | GitHub protection API: strict required `build-and-audit`, server and client checks, pinned to GitHub Actions (app 15368); PR required; administrators enforced; force pushes/deletion disabled | **ENABLED** |
+| Approval count | Required approving reviews: 0 | Solo exception: user reports professor permits individual work; PR and CI requirements remain enforced |
+| Non-root API | Previously verified `node`; production Dockerfile retains `USER node` | **PASS** |
+| Chaos drill log | Prior section: database outage, photo fallback, queue retries and five user-verified VoiceOver checks | **PASS as documented** |
+| Operations runbook | `RUNBOOK.md`: endpoints, VM setup, deployment, manual job trigger, backup/restore and rollback | **Written; backup/restore rehearsed locally** |
+| Backup integrity | `scripts/backup-db.sh`, `scripts/restore-db.sh`; new restore database, 9 listings, matching row checksum | **PASS** |
+| Backup safeguards | Existing archive overwrite and existing database restore both refused; dump mode 600 | **PASS** |
+| Live staging URL | No cloud host or public URL supplied/provisioned | **PENDING — localhost does not satisfy this item** |
+
+**Issue caught by the new gate:** the first browser scan found insufficient
+contrast while refreshed listings were dimmed with `opacity-60`. Removed the
+opacity reduction so text stays readable during loading; the section continues
+to expose `aria-busy`. The browser scan then passed at all three widths. The gate
+waits for the loaded listing region before evaluating the settled page.
+
+**Backup/restore rehearsal:** created
+`backups/capstone-restore-check-20261215.dump`, restored into the new disposable
+`capstone_restore_check_20261215`, and compared source/restored listing count and
+full-row checksum: `9:b28ad88708a4d0b0f1d7bd5ee7a52fad` on both. Removed only the
+rehearsal database afterward. The running database stayed online and unchanged.
+Local transcript: `reports/capstone-backup-restore.txt`.
+
+**Assignment adaptations:** the price control is a labeled text input and filters
+apply automatically; the keyboard gate tests the actual skip link and Reset
+filters button. Tests use the complete Docker-served app at port 8080 rather
+than a frontend-only preview missing the API. API health is checked privately
+inside Docker; only NGINX is public. CI generates isolated random credentials,
+uploads Playwright traces/screenshots/axe JSON and existing audit reports, and
+always tears down its disposable containers. Runtime tests cannot replace the
+previous manual VoiceOver checks or certify a not-yet-created public deployment.
+
+Local browser report: `reports/playwright/html/index.html`; JSON summary:
+`reports/playwright/results.json`. Reports, database dumps, credentials and local
+release-recovery state are ignored by Git and excluded from Docker build contexts.
